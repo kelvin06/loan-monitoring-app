@@ -1,6 +1,6 @@
 # Data model and lender isolation
 
-The schema is `migrations/0001_init.sql` (Cloudflare D1, which is SQLite). Money and role rules are in `loan-rules.md`; this page says how they are stored and how each lender's data is kept apart. Nothing here has run on D1 yet (see "Not checked").
+The schema is `migrations/0001_init.sql` (Cloudflare D1, which is SQLite). Money and role rules are in `loan-rules.md`; this page says how they are stored and how each lender's data is kept apart. It has run on local D1, not on remote D1 (see "Checked on D1").
 
 Conventions: money in whole centavos, rates in basis points, dates as `YYYY-MM-DD` (Asia/Manila), `*_at` in Unix seconds (UTC). Every table is `STRICT`, so `1.5` and `'abc'` are refused in number columns. A value that converts without loss (`100.0`, `'100'`) is stored as the integer 100.
 
@@ -201,16 +201,19 @@ Lender home, loan lists and the admin overview need a replay per active loan: a 
 
 **Unchecked:** whether this fits the free plan's CPU time and daily row-read limits as loans grow. If it does not, add a derived summary table that can be rebuilt from the entries; that is a later change and is not in this schema.
 
-## Not checked: local SQLite against D1
+## Checked on D1
 
-Tested only on local SQLite 3.37.2 through Python, with `PRAGMA foreign_keys=ON`. Not checked on D1:
+The migration was first tested on local SQLite 3.37.2 through Python. It now also applies, unchanged, to **local** D1 (`wrangler d1 migrations apply --local`, wrangler 4.177.0), and `npm test` exercises its guards through the Worker's D1 binding (the test pool's own, older runtime). Checked there: `STRICT` refusals, triggers with `BEGIN ... END` and `RAISE(ABORT)`, foreign keys on by default, the deferred seal foreign key and full rollback inside `batch()`, `json_each`, `json_tree`, `date('now', '+8 hours')` in triggers, `UPDATE OR REPLACE`, upserts and a stale `seq`.
 
-- `STRICT` tables and their refusal of non-integer values.
-- Triggers, `RAISE(ABORT)`, and whether the migration tool splits `BEGIN ... END` trigger bodies correctly.
-- Foreign keys being on by default, and the deferred foreign key from `loans` to `loan_seals` inside `batch()`.
-- `batch()` rolling back everything when one statement fails.
-- `json_each`, `json_tree`, `json_valid`, and `date('now', '+8 hours')` inside triggers.
+Differences from the SQLite tests:
+
+- When a deferred foreign key fails at commit (a loan without its seal), the current runtime (wrangler 4.177.0) reports `internal error; reference = ...` instead of `FOREIGN KEY constraint failed`; the test pool's runtime reports the latter and also logs that the database object was reset. In both, nothing is stored. The Worker must not rely on that message.
+- D1 errors are prefixed `D1_ERROR:`. When several triggers apply to one refused row, only one message is reported.
+- Not repeated on D1: the replay figures of the worked examples (they belong to the calculation engine), the query plans, the exhaustive list of limit edges and column-by-column bad types, and most "each guard on its own" cases.
+
+## Still not checked
+
+- Remote D1: nothing has run on a Cloudflare account.
 - Limits: statement size, bound parameters, pattern length, row reads and writes, database size, CPU time.
-- Behaviour of two batches sent at the same moment (locally they were run one after the other).
-
-Run the migration and the test cases against a D1 database early in project setup.
+- Behaviour of two batches sent at the same moment (they were run one after the other).
+- Password hashing time on a real Worker (see "Sign-in and passwords").

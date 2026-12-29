@@ -1,0 +1,23 @@
+// Local only for now: no Cloudflare account, login or deploy.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "loan-app",
+  "main": "src/worker/index.ts",
+  // Not newer than the runtime bundled with the test pool (see package-lock.json).
+  "compatibility_date": "2026-08-01",
+  "send_metrics": false,
+  "assets": {
+    "not_found_handling": "single-page-application",
+    // Without this, a browser navigating to /api/... would get index.html.
+    "run_worker_first": ["/api", "/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "loan-app",
+      // Placeholder. Local D1 needs no real id.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
