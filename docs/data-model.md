@@ -1,0 +1,216 @@
+# Data model and lender isolation
+
+The schema is `migrations/0001_init.sql` (Cloudflare D1, which is SQLite). Money and role rules are in `loan-rules.md`; this page says how they are stored and how each lender's data is kept apart. Nothing here has run on D1 yet (see "Not checked").
+
+Conventions: money in whole centavos, rates in basis points, dates as `YYYY-MM-DD` (Asia/Manila), `*_at` in Unix seconds (UTC). Every table is `STRICT`, so `1.5` and `'abc'` are refused in number columns. A value that converts without loss (`100.0`, `'100'`) is stored as the integer 100.
+
+## Tables
+
+| Table | Holds | Scope column | Changes allowed |
+|---|---|---|---|
+| `lenders` | code, name, status | `id` | name, status |
+| `borrowers` | name, mobile, address | `lender_id` | name, mobile, address |
+| `accounts` | one login: role, email, password hash | `lender_id` (empty for the admin) | email, password fields |
+| `sessions` | token hash, expiry | through `account_id` | insert and delete only |
+| `sign_in_throttle` | failure counters | none (hashed keys) | free |
+| `lender_settings`, `lender_setting_fees` | prefill for new loans | `lender_id` | free while the lender is active |
+| `loans` | the locked terms, amounts and dates | `lender_id` | none |
+| `loan_fees` | each fee with its computed amount | `lender_id` | none |
+| `instalments` | the saved schedule | `lender_id` | none |
+| `loan_seals` | marks a loan as completely written | `lender_id` | none |
+| `loan_events` | payments, payoffs, reversals, cancellation | `lender_id` | none |
+| `audit_log` | who did what, when | `lender_id` (empty only for admin records) | none |
+
+Exceptions to "every owned row has `lender_id`": the admin's account, `sessions` (belongs to an account), `sign_in_throttle`, and audit entries about the admin.
+
+A borrower's name, mobile and address are on `borrowers`. The login email is only on `accounts`.
+
+## What the database enforces
+
+- **Cross-lender references:** child tables point at `(id, lender_id)` pairs, so a row of one lender cannot point at another's.
+- **No history changes:** lenders, borrowers, accounts, loans, fees, instalments, seals, entries and audit rows cannot be deleted. Loan tables, entries and audit rows cannot be updated. `INSERT OR REPLACE`, `UPDATE OR REPLACE` and upserts that would overwrite a protected row are refused by triggers.
+- **Complete loans:** a loan cannot be committed without its `loan_seals` row, and the seal is refused unless the instalment count, principal sum, fee count, fee sum, first due date and date order match the loan. After the seal no fee or instalment can be added.
+- **Limits:** principal 100.00 to 1,000,000.00; loan amount up to 10,000,000.00; down payment below it; rate 0-2000 bp; term 1-60; penalty 0-2500 bp; grace 0-30; at most 10 fees, each above 0.00, percent 1-10000 bp and matching half-up rounding; fee total below principal (so money released is above 0.00); first due 1-60 days after release; semi-monthly days different and not both 28 or higher; no instalment with principal 0 or less or negative interest; release and entry dates not in the future; entry dates not before release.
+- **Entry rules:** no entry after a cancellation; while a payoff is active the only entry allowed is its reversal; a payoff cannot be dated before an active payment; only a payment or payoff of the same loan can be reversed, once; a loan with active payments cannot be cancelled.
+- **Duplicates:** `request_key` is unique per lender on borrowers, loans and entries, and unique on the `lenders` table.
+- **Temporary passwords:** the must-change flag, the set time and the expiry cannot change unless the password hash changes with them.
+- **Suspended lender:** every lender write is refused, its lender session is deleted and a new one cannot be created.
+
+### What only the Worker checks
+
+The database does not compute money. The Worker must check these, and tests for the calculation engine must cover them:
+
+- Schedule amounts and due dates follow the flat or diminishing rules.
+- A payment is not above the total owed on its date; a backdated payment leaves no money without an instalment (U4).
+- Payoff: discount from 0.00 to the total owed, and cash equals total owed minus discount.
+- Semi-monthly: the first due date is one of the two days. Whether a clamped day (28 Feb for day 31) counts is still open (loan-rules.md question 5), so the schema takes no position.
+- Every borrower and lender gets a login: the database accepts one without, so the create batch must write both.
+- The past-release-date warning, role checks, "temporary password must be changed", session expiry on each request, and lockout.
+
+## Stored and derived
+
+| Stored | Derived by replay, never stored |
+|---|---|
+| Terms, principal, down payment, fee total, money released | Penalties and whether one was charged |
+| Each fee amount | Allocation of each payment, payoff cash and discount |
+| Each instalment's due date, principal, interest | Unpaid amounts, instalment statuses |
+| Each entry: date, cash, discount, reason, target | Total owed, next due, overdue amount |
+| Cancellation (as an entry) | Loan status (Active, Fully paid, Cancelled), admin totals |
+
+Total interest and principal balance come from the instalment rows.
+
+**Replay.** Take the schedule and the active entries (payments and payoffs not undone by a reversal), ordered by `event_date` then `seq`. Before each entry, charge the penalty on every instalment whose due date plus grace days is before that date (once, on the unpaid principal and interest). A payment fills the oldest instalment first: penalty, interest, principal. A payoff first takes its discount from interest, then penalty, then principal, latest instalment first, then applies the cash oldest first. Finally charge penalties up to today. A cancelled loan accrues nothing.
+
+## Writes
+
+Each row below is one D1 `batch()`: all statements succeed or none do. Each includes its audit row. Rules for these batches:
+
+- **An `UPDATE` that matches no row is not an error**, so the audit row would still be written (for example when a lender sends another lender's borrower id), and `audit_log.record_id` is not checked against the lender. Read the scoped row first, or write the audit row as `INSERT INTO audit_log (...) SELECT ... FROM borrowers WHERE id = ?1 AND lender_id = ?2`, so no scoped row means no audit row.
+- **Never use `INSERT OR IGNORE`.** It silently drops a row that fails a `CHECK` (a zero payment, for example) and the batch carries on.
+- **Audit values:** leave out `password_reset_at`, `must_change_password` and any other key containing `password`, `hash`, `salt` or `token`; the key filter aborts the whole batch.
+
+New ids are picked up inside the batch by `request_key`, for example `(SELECT id FROM loans WHERE lender_id = ?1 AND request_key = ?2)`; `last_insert_rowid()` changes with every insert.
+
+| Write | Statements in order |
+|---|---|
+| Create lender | `lenders`, `accounts`, `audit_log` |
+| Create borrower | `borrowers`, `accounts`, `audit_log` |
+| Create loan | `loans`, `loan_fees`, `instalments`, `loan_seals`, `audit_log` |
+| Payment, payoff, reversal, cancel | `loan_events`, `audit_log` |
+| Save settings | upsert `lender_settings`, delete and insert `lender_setting_fees`, `audit_log` |
+| Edit borrower or lender | `UPDATE`(s), `audit_log` |
+| Reset or change password | `UPDATE accounts` (a trigger deletes sessions), `audit_log`, new session for a self change |
+
+**Two writes at once.** A D1 batch does not abort when an `UPDATE` matches no rows, so nothing relies on that. The Worker reads the loan's entries, notes the highest `seq` (0 if none), replays, and inserts with that number plus one **as a bound value**. The database refuses any other number than the current highest plus one, so the second of two writes built on the same state fails and its whole batch rolls back. The Worker then reads again. Computing `seq` inside the `INSERT` would defeat this; a test must forbid it.
+
+**Double submission.** The screen makes one `request_key` per form and resends the same one on retry. A repeat fails on the key; the Worker looks the key up and answers with the first result. For a repeated "create lender" or "create borrower" the temporary password cannot be shown again (only its hash is stored), so the screen offers to issue a new one.
+
+Large schedules (up to 120 rows) can be inserted with one `INSERT ... SELECT ... FROM json_each(?)`.
+
+## Isolation
+
+D1 has no row-level security, so the Worker enforces it, in one place:
+
+1. One middleware turns the session token into `ctx = {accountId, role, lenderId, borrowerId, mustChangePassword}` from `accounts` and `lenders`. It refuses expired sessions, and lender sessions of a suspended lender.
+2. All SQL lives in one data module. Its functions take `ctx` first and use `ctx.lenderId` and `ctx.borrowerId`. No function accepts a lender or borrower id from the request, with one exception: the admin-only functions `lender.setStatus`, `lender.update` and `lender.resetPassword` take the id of the lender to act on, and each checks `ctx.role = 'admin'` first.
+3. A record outside the scope returns the same "not found" answer as a record that does not exist.
+4. Test (to build with the API): a table of every route, called as each role, as the other lender and as another borrower of the same lender, expecting refusal. A route missing from the table fails the test.
+
+Example, borrower ledger:
+
+```sql
+SELECT ... FROM loans WHERE lender_id = :ctx_lender AND borrower_id = :ctx_borrower AND id = :loan;
+```
+
+## Operations by role
+
+"L" means `lender_id = ctx.lenderId`; "B" adds `borrower_id = ctx.borrowerId`. Anyone not listed is refused. Signed out can only sign in.
+
+| Action (loan-rules.md) | Operation | Who | Scope |
+|---|---|---|---|
+| Create a lender | `lender.create` | Admin | new lender |
+| Suspend or reactivate | `lender.setStatus` | Admin | the named lender |
+| Admin overview | `admin.overview` | Admin | all lenders, totals only |
+| See borrower names or ledgers | `borrower.list`, `borrower.get`, `loan.ledger` | Lender; Borrower (own) | L; B. Admin refused |
+| Create a borrower | `borrower.create` | Lender | L |
+| View settings | `settings.get` | Lender | L |
+| Change settings | `settings.save` | Lender | L |
+| Create a loan | `loan.preview`, `loan.create` | Lender | L, borrower must be in L |
+| View loan, schedule, ledger | `loan.list`, `loan.ledger` | Lender; Borrower | L; B |
+| Record a payment | `payment.record` | Lender | L |
+| Pay off | `loan.payoff` | Lender | L |
+| Reverse payment or payoff | `entry.reverse` | Lender | L |
+| Cancel a loan | `loan.cancel` | Lender | L |
+| Change terms or dates | none exists | nobody | database refuses |
+| Edit or delete a payment | none exists | nobody | database refuses |
+| Delete a loan | none exists | nobody | database refuses |
+| Discount or waive outside a payoff | none exists | nobody | only a `payoff` entry carries a discount |
+
+Account operations (from the data model spec):
+
+| Operation | Who | Scope |
+|---|---|---|
+| `auth.signIn` | Signed out | lender code plus email, or email alone for lender and admin |
+| `auth.signOut`, `auth.changePassword` | Admin, Lender, Borrower | own account |
+| `borrower.update` | Lender | L |
+| `borrower.resetPassword` | Lender | L; refused while suspended |
+| `lender.update` | Admin | the named lender |
+| `lender.resetPassword` | Admin | the named lender's account |
+| `lender.self` | Lender | own lender: name, code, status, own `password_reset_at` |
+
+Admin queries never select from `borrowers`, `loan_events` reasons or borrower accounts except to count. There is no audit log operation in version 1.
+
+**Borrower responses** contain only: the lender's name, own name and contact details, own loans, fees, down payment, schedule, derived figures, entries (type, date, cash, discount, reversed mark) and cancel date. They never contain `reason`, `request_key`, `created_by` or other people's details.
+
+**While a lender is suspended** its borrowers can sign in, view, change their own password and sign out. Penalties keep computing because they are derived. Borrowers cannot get a password reset until reactivation.
+
+## Sign-in and passwords
+
+- **Lender code:** 6 characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no I, L, O, 0, 1), generated by the system, matched ignoring case, never changed and never reused (lenders are never deleted). Shown to the admin and the lender.
+- **Which account:** code filled means borrower: `WHERE lender_id = ? AND email = ? AND role = 'borrower'`. Code blank means lender or admin: `WHERE email = ? AND role IN ('admin','lender')`.
+- **Email:** required, unique ignoring case (per lender for borrowers; together for lenders and admin). Only ASCII addresses without spaces are accepted, because SQLite ignores case only for ASCII. One login per lender and per borrower.
+- **Hashing:** PBKDF2-HMAC-SHA256 through Web Crypto, random 16-byte salt per account, proposed 100,000 iterations, stored per row (`hash_algorithm`, `hash_cost`) so it can be raised. **Unchecked:** the free plan's CPU time per request is small and this may not fit; from memory, Workers also caps PBKDF2 at 100,000 iterations, and common guidance for this algorithm is higher. **Hashing must be measured on a real Worker before sign-in is built**; if it does not fit, the choice goes back to the user.
+- **Unknown accounts:** when no account matches, verify the typed password against a fixed dummy hash with the same algorithm and cost, then give the same message, so response time does not show which emails exist.
+- **Temporary password:** random, shown once to the creator, only its hash stored. `must_change_password = 1` and `temp_expires_at` 7 days later. Until changed, the only operations are change password and sign out. An expired one cannot open a session. Reissuing sets `password_reset_at`, which the lender can read for its own account.
+- **Sessions:** random token in an HttpOnly, Secure, `SameSite=Lax` cookie; only its SHA-256 is stored. Every write, sign-in included, is refused unless its `Origin` header is the app's own, and no write uses `GET`. Proposed lifetime 12 hours (not yet decided). All sessions of an account end on reset, password change, login email change; lender sessions also end on suspension.
+- **Lockout:** 5 failures for one (lender code, email) lock that key for 15 minutes and expire on their own. Unknown accounts are counted the same way and get the same message. Proposed per-source limit (numbers not yet decided): 20 failures from one source address in 15 minutes lock it for 15 minutes. Keys are stored as keyed hashes. Failures are counted within 15 minutes of the first one. A successful sign-in clears the account counter only, never the source counter. An IPv6 source is keyed on its /64. Do each increment in one upsert so parallel attempts are all counted.
+- "This lender account is suspended" is shown only after a correct password.
+
+## Admin account
+
+The schema allows one admin account; it cannot be deleted or have its role changed. An owner-run script (to build with sign-in) creates it, and resets its password, through `wrangler d1 execute`: it generates the password on the owner's machine, prints it once, sends only the hash, marks it temporary (proposed; the schema requires this only for lender and borrower accounts), and writes an audit entry with no actor and no lender. No password, hash or key is committed. The migration creates no account.
+
+## Audit log
+
+Append-only: `at`, `actor_account_id`, `action`, `lender_id`, `record_type`, `record_id`, `old_values`, `new_values` (JSON, for edits). Actions: `admin.create`, `admin.reset`, `lender.create`, `lender.update`, `lender.suspend`, `lender.reactivate`, `borrower.create`, `borrower.update`, `password.reset`, `password.change`, `settings.save`, `loan.create`, `loan.cancel`, `payment.record`, `payoff.record`, `entry.reverse`.
+
+JSON keys containing `password`, `hash`, `salt` or `token` are refused. This checks key names, not values, so the Worker must still build these values from a fixed field list. A borrower or lender account can only write entries under its own lender.
+
+## Limits of this protection
+
+- **"Totals only" does not stop an admin reset.** The admin can issue a lender a new temporary password, sign in as that lender and see everything. It is logged, and the lender sees when the password was last reset.
+- A lender who issues a borrower's temporary password could use it to sign in as that borrower.
+- There is no disable flag. A lender cuts a borrower's access by issuing a new temporary password and not handing it over.
+- Whoever holds the Cloudflare account can read and alter the database, including dropping triggers.
+- Isolation of reads depends on the Worker code; the database cannot filter reads.
+
+## Screens
+
+Every screen in the preview's `screens.md`:
+
+| Screen | Data | Gap in the preview |
+|---|---|---|
+| Sign in | `lenders.code`, `accounts.email` | no lender code field |
+| Lenders (admin) | `lenders.name`, `status`, `code`, lender email, replayed totals | code not shown |
+| Add lender, Suspend | `lenders`, `accounts` | generated code and temporary password not shown |
+| Lender home | replay of the lender's active loans | |
+| Borrowers, Borrower detail | `borrowers`, `accounts.email`, loan count and list | no edit, no password reset |
+| Add borrower | `borrowers`, `accounts` | temporary password not shown |
+| Loans, Loan ledger | `loans`, `loan_fees`, `instalments`, `loan_events`, replay | |
+| New loan, Review loan | `lender_settings`, `lender_setting_fees`; review is computed, not stored | |
+| Record payment, Pay off, Reverse, Cancel | `loan_events` | |
+| Settings | `lender_settings`, `lender_setting_fees` | own `password_reset_at` and lender code not shown |
+| My loans, borrower ledger | own rows, lender name | |
+| No access | none | |
+
+Missing from the preview altogether: change password (including the forced first change), edit lender, edit borrower, reissue temporary password, and the sign-in messages for a locked account or source and for an expired temporary password. No screen needs data the schema lacks.
+
+## Heavy reads
+
+Lender home, loan lists and the admin overview need a replay per active loan: a few queries fetch the lender's loans, instalments and entries by `lender_id` (all indexed), and the Worker computes. The overview works one lender at a time: borrowers (count), active loans (not cancelled and something owed), principal outstanding (unpaid principal of active loans) and overdue amount (unpaid principal, interest and penalties of overdue instalments).
+
+**Unchecked:** whether this fits the free plan's CPU time and daily row-read limits as loans grow. If it does not, add a derived summary table that can be rebuilt from the entries; that is a later change and is not in this schema.
+
+## Not checked: local SQLite against D1
+
+Tested only on local SQLite 3.37.2 through Python, with `PRAGMA foreign_keys=ON`. Not checked on D1:
+
+- `STRICT` tables and their refusal of non-integer values.
+- Triggers, `RAISE(ABORT)`, and whether the migration tool splits `BEGIN ... END` trigger bodies correctly.
+- Foreign keys being on by default, and the deferred foreign key from `loans` to `loan_seals` inside `batch()`.
+- `batch()` rolling back everything when one statement fails.
+- `json_each`, `json_tree`, `json_valid`, and `date('now', '+8 hours')` inside triggers.
+- Limits: statement size, bound parameters, pattern length, row reads and writes, database size, CPU time.
+- Behaviour of two batches sent at the same moment (locally they were run one after the other).
+
+Run the migration and the test cases against a D1 database early in project setup.
