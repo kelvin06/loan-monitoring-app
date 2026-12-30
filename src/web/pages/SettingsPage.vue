@@ -1,6 +1,6 @@
 <!-- The lender's loan defaults: view and save. Nothing is filled in before the first save. -->
 <script setup lang="ts">
-import { nextTick, onMounted, ref, useTemplateRef } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import type { LenderSettings } from '../../shared/api'
 import { getSettings, saveSettings } from '../api'
@@ -39,11 +39,16 @@ function show(settings: LenderSettings | null) {
   neverSaved.value = !settings
 }
 
+let left = false
+onUnmounted(() => (left = true))
+
 async function load() {
   if (loading.value) return
   // The error stays on screen while trying again, so that its button keeps the focus.
   loading.value = true
   const result = await getSettings()
+  // A page that has been left says nothing: after a sign out, its "sign in again" is no news.
+  if (left) return
   loading.value = false
   if (result.ok) {
     show(result.data.settings)

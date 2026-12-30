@@ -219,29 +219,46 @@ const STALE: Record<LoanField, LoanField[]> = {
   grace: ['grace'],
 }
 
-/** The errors still worth showing once the form has gone from `before` to `after`. */
+/**
+ * The errors still worth showing once the form has gone from `before` to `after`. A field's own error
+ * goes when it is edited. One on another field goes only if the edit may have settled it: it stays
+ * while the check still says the same.
+ */
 export function withoutStale(errors: LoanErrors, before: LoanForm, after: LoanForm): LoanErrors {
-  const left: LoanErrors = { ...errors, fees: { ...errors.fees } }
+  const now = checkLoan(after).errors
+  const left: LoanErrors = { ...errors, fees: {} }
   for (const field of Object.keys(STALE) as LoanField[]) {
     if (before[field] === after[field]) continue
-    for (const stale of STALE[field]) delete left[stale]
-    // The fees are measured against the principal.
-    if (field === 'amount' || field === 'down') delete left.list
-  }
-  for (const fee of after.fees) {
-    const was = before.fees.find((row) => row.key === fee.key)
-    if (!was) continue
-    const renamed = was.name !== fee.name
-    const revalued = was.value !== fee.value || was.kind !== fee.kind
-    if (renamed || revalued) delete left.list
-    // A duplicate name is between two rows, so a new name may settle another row's error.
-    for (const [key, error] of Object.entries(left.fees)) {
-      const name = renamed ? undefined : error.name
-      const value = revalued && Number(key) === fee.key ? undefined : error.value
-      if (name || value) left.fees[Number(key)] = { name, value }
-      else delete left.fees[Number(key)]
+    for (const stale of STALE[field]) {
+      // Only the Worker checks this, and the release date has no part in it.
+      if (field === 'release' && left[stale] === MESSAGES.firstNotDueDay) continue
+      if (stale === field || left[stale] !== now[stale]) delete left[stale]
     }
   }
+
+  const was = new Map(before.fees.map((fee) => [fee.key, fee]))
+  const removed = before.fees.some((fee) => !after.fees.some((row) => row.key === fee.key))
+  const added = after.fees.some((fee) => !was.has(fee.key))
+  const renamed = after.fees.some((fee) => was.has(fee.key) && was.get(fee.key)!.name !== fee.name)
+  const revalued = (fee: FeeRow) => {
+    const old = was.get(fee.key)
+    return !!old && (old.value !== fee.value || old.kind !== fee.kind)
+  }
+  for (const fee of after.fees) {
+    const error = errors.fees[fee.key]
+    if (!error) continue
+    const old = was.get(fee.key)
+    // A duplicate name is between two rows, so another row's edit or removal may settle it.
+    const settled = (renamed || removed) && error.name !== now.fees[fee.key]?.name
+    const name = old?.name !== fee.name || settled ? undefined : error.name
+    const value = revalued(fee) ? undefined : error.value
+    if (name || value) left.fees[fee.key] = { name, value }
+  }
+
+  // The fees are measured against the principal.
+  const money = before.amount !== after.amount || before.down !== after.down || removed || after.fees.some(revalued)
+  // Fees that total too much stay so when one is added or renamed.
+  if (left.list === MESSAGES.fees ? money : (money || renamed || added) && left.list !== now.list) delete left.list
   return left
 }
 

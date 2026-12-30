@@ -246,6 +246,59 @@ describe('withoutStale', () => {
     expect(change(0, 'value')).toEqual({ fees: { [rows[1]!.key]: { name: 'n1', value: 'v1' } } })
     expect(change(0, 'name')).toEqual({ fees: { [rows[0]!.key]: { value: 'v0' }, [rows[1]!.key]: { value: 'v1' } } })
   })
+
+  /** The errors the form itself shows for `before`, then what is left of them after a change. */
+  const still = (before: LoanForm, change: Partial<LoanForm>) =>
+    withoutStale(checkLoan(before).errors, before, { ...copyOfLoan(before), ...change })
+
+  it('keeps the error of another field while it is still true', () => {
+    const empty = filled({ release: '', first: '' })
+    expect(still(empty, { release: '2026-04-11' }).first).toBe('Enter the first due date.')
+    expect(still(filled({ amount: '' }), { down: '1' }).amount).toBe('Enter the loan amount.')
+    expect(still(filled({ down: 'x' }), { amount: '2,000.00' }).down).toContain('two decimals')
+    const days = filled({ schedule: 'semi_monthly', day1: '', day2: '' })
+    expect(still(days, { day1: '5' }).day2).toContain('from 1 to 31')
+  })
+
+  it('drops the error of another field once the edit settles it', () => {
+    const down = filled({ amount: '1,000.00', down: '2,000.00' })
+    expect(still(down, { amount: '5,000.00' }).down).toBeUndefined()
+    const days = filled({ schedule: 'semi_monthly', day1: '5', day2: '5' })
+    expect(still(days, { day1: '6' }).day2).toBeUndefined()
+  })
+
+  it('keeps the fee errors of other rows when one row is named, added or removed', () => {
+    const rows = [feeRow('', 'fixed', '1'), feeRow('', 'fixed', '')]
+    const before = filled({ fees: rows })
+    const second = checkLoan(before).errors.fees[rows[1]!.key]
+    expect(second?.name).toBe('Enter a name for this fee.')
+
+    const named = [{ ...rows[0]!, name: 'Processing' }, rows[1]!]
+    expect(still(before, { fees: named }).fees).toEqual({ [rows[1]!.key]: second })
+    expect(still(before, { fees: [...rows, feeRow('', 'fixed', '')] }).fees).toEqual(checkLoan(before).errors.fees)
+    expect(still(before, { fees: [rows[1]!] }).fees).toEqual({ [rows[1]!.key]: second })
+  })
+
+  it('drops a duplicate name once the other row is removed', () => {
+    const rows = [feeRow('A', 'fixed', '1'), feeRow('a', 'fixed', '1')]
+    expect(still(filled({ fees: rows }), { fees: [rows[1]!] }).fees).toEqual({})
+  })
+
+  it('keeps what only the Worker checks while the edit cannot settle it', () => {
+    const fees = [feeRow('A', 'fixed', '1')]
+    const before = filled({ fees })
+    const refused = (code: 'fees_too_high' | 'first_due_not_due_day') =>
+      loanFailure({ ok: false, code, message: '' }, fees).errors
+    const after = (code: 'fees_too_high' | 'first_due_not_due_day', change: Partial<LoanForm>) =>
+      withoutStale(refused(code), before, { ...copyOfLoan(before), ...change })
+
+    expect(after('fees_too_high', { fees: [...fees, feeRow('B', 'fixed', '1')] }).list).toBeDefined()
+    expect(after('fees_too_high', { fees: [{ ...fees[0]!, name: 'B' }] }).list).toBeDefined()
+    expect(after('fees_too_high', { fees: [] }).list).toBeUndefined()
+    expect(after('fees_too_high', { fees: [{ ...fees[0]!, value: '2' }] }).list).toBeUndefined()
+    expect(after('first_due_not_due_day', { release: '2026-04-11' }).first).toBeDefined()
+    expect(after('first_due_not_due_day', { first: '2026-05-15' }).first).toBeUndefined()
+  })
 })
 
 describe('what is shown', () => {

@@ -111,6 +111,11 @@ function only<Field extends string>(checked: Record<Field, string | undefined>):
 }
 
 /** Both are trimmed, as the Worker trims them. The name is counted in code points. */
+/** Whether the lender form holds something that closing it would lose. Adding starts from empty fields. */
+export function lenderChanged(form: LenderFields, stored: LenderFields = { name: '', email: '' }): boolean {
+  return form.name.trim() !== stored.name || form.email.trim() !== stored.email
+}
+
 export function lenderErrors({ name, email }: LenderFields): Errors<keyof LenderFields> {
   return only({ name: nameError(name, 'Enter the lender’s name.'), email: emailError(email) })
 }

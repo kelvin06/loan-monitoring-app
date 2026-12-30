@@ -1,6 +1,6 @@
 <!-- The lender's home, with what is due today and overdue. -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import type { LenderSelfResponse } from '../../shared/api'
 import { HOME_TITLES } from '../access'
@@ -20,11 +20,16 @@ const self = ref<LenderSelfResponse['lender'] | null>(null)
 const selfError = ref('')
 const loading = ref(false)
 
+let left = false
+onUnmounted(() => (left = true))
+
 async function loadSelf() {
   if (loading.value) return
   // The error stays on screen while trying again, so that its button keeps the focus.
   loading.value = true
   const result = await getLenderSelf()
+  // A page that has been left says nothing: after a sign out, its "sign in again" is no news.
+  if (left) return
   loading.value = false
   if (result.ok) {
     self.value = result.data.lender

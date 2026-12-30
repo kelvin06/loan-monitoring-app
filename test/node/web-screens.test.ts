@@ -10,6 +10,7 @@ import {
   borrowerFailure,
   changeErrors,
   changeFailure,
+  lenderChanged,
   lenderErrors,
   lenderFailure,
   signInErrors,
@@ -154,6 +155,22 @@ describe('lenderErrors', () => {
     'refuses the email "%s"',
     (email) => expect(lenderErrors({ ...good, email }).email).toBeDefined(),
   )
+})
+
+describe('lenderChanged', () => {
+  const stored = { name: 'Ana Lending', email: 'ana@example.com' }
+
+  it('counts anything typed when adding, spaces aside', () => {
+    expect(lenderChanged({ name: '  ', email: '' })).toBe(false)
+    expect(lenderChanged({ name: 'A', email: '' })).toBe(true)
+    expect(lenderChanged({ name: '', email: 'a' })).toBe(true)
+  })
+
+  it('counts a difference from the stored lender when editing', () => {
+    expect(lenderChanged({ name: 'Ana Lending ', email: 'ana@example.com' }, stored)).toBe(false)
+    expect(lenderChanged({ ...stored, name: 'Ana' }, stored)).toBe(true)
+    expect(lenderChanged({ ...stored, email: 'Ana@example.com' }, stored)).toBe(true)
+  })
 })
 
 describe('lenderFailure', () => {

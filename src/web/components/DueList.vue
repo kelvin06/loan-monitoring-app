@@ -3,7 +3,7 @@
   cannot be calculated are named, so that their absence does not read as nothing owed.
 -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import type { DueListResponse } from '../../shared/api'
 import { getDueList } from '../api'
@@ -20,11 +20,16 @@ const loadError = ref('')
 const loading = ref(false)
 const sections = computed(() => (due.value ? dueSections(due.value) : []))
 
+let left = false
+onUnmounted(() => (left = true))
+
 async function load() {
   if (loading.value) return
   // The error stays on screen while trying again, so that its button keeps the focus.
   loading.value = true
   const result = await getDueList()
+  // A page that has been left says nothing: after a sign out, its "sign in again" is no news.
+  if (left) return
   loading.value = false
   if (result.ok) {
     due.value = result.data

@@ -1,6 +1,6 @@
 <!-- One borrower: their loans, a new loan for them, their contact details, edit and password reset. -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { Borrower, BorrowerDetailResponse, ResetBorrowerPasswordResponse } from '../../shared/api'
 import { getBorrower } from '../api'
@@ -10,7 +10,7 @@ import BorrowerResetDialog from '../components/BorrowerResetDialog.vue'
 import DiscardDialog from '../components/DiscardDialog.vue'
 import LoanBadges from '../components/LoanBadges.vue'
 import TemporaryPasswordDialog from '../components/TemporaryPasswordDialog.vue'
-import { calendarDate, pesos } from '../format'
+import { calendarDate, documentTitle, pesos } from '../format'
 import { askBeforeLeaving, keepPageWhile } from '../leaveGuard'
 import { lostSession } from '../lostSession'
 import { session, showToast } from '../session'
@@ -36,6 +36,8 @@ const edited = ref(false)
 const closing = ref(false)
 let opener: HTMLElement | null = null
 let latest = 0
+// A page that has been left says nothing: after a sign out, its "sign in again" is no news.
+onUnmounted(() => latest++)
 
 const title = computed(() => detail.value?.borrower.name ?? (notFound.value ? 'Borrower not found' : 'Borrower'))
 const anyUnavailable = computed(() => !!detail.value?.loans.some((loan) => !loan.figures))
@@ -58,6 +60,7 @@ async function load(quiet = false) {
   if (quiet && dialog.value) return
   if (result.code === 'not_found') {
     notFound.value = true
+    document.title = documentTitle('Borrower not found')
     detail.value = null
     // A retry that ends here has ended: there is no error left to show.
     loadError.value = ''
