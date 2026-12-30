@@ -9,6 +9,11 @@ export const session = reactive({
   user: null as SessionUser | null,
   error: '',
   checking: false,
+  /**
+   * The email typed at sign-in. The Worker does not give it while a password is temporary, and a
+   * password manager needs it then. Held in memory only, so it is gone after a reload.
+   */
+  typedEmail: '',
   /** Why the person was sent to the sign-in page, for that page to show. */
   signInNotice: '',
   /** A short confirmation shown at the bottom of the screen. */
@@ -44,6 +49,7 @@ export function signedIn(user: SessionUser) {
 
 export function signedOut(notice = '') {
   session.user = null
+  session.typedEmail = ''
   session.signInNotice = notice
   session.toast = ''
 }

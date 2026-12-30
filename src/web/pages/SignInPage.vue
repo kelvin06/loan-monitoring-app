@@ -32,9 +32,10 @@ async function submit() {
   const result = await signIn({ lenderCode: form.lenderCode.trim(), email: form.email.trim(), password: form.password })
   busy.value = false
   if (!result.ok) {
-    failure.value = signInFailure(result)
+    failure.value = signInFailure(result, !!form.lenderCode.trim())
     return focusProblem()
   }
+  session.typedEmail = form.email.trim()
   signedIn(result.data.user)
   // The router sends each person on to their own page.
   await router.replace({ name: 'root' })
@@ -54,7 +55,7 @@ async function submit() {
         id="lender-code"
         v-model="form.lenderCode"
         label="Lender code"
-        optional
+        note="borrowers only"
         hint="6 characters, from your lender. Lenders and the administrator leave it empty."
         autocomplete="off"
         autocapitalize="characters"

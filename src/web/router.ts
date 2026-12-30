@@ -54,7 +54,9 @@ router.beforeEach(async (to) => {
 router.afterEach((to, from, failure) => {
   if (failure) return
   const denied = to.meta.role && session.user && session.user.role !== to.meta.role
-  document.title = `${denied ? 'No access' : to.meta.title} - Loan App`
+  // The frame shows the load error in place of the page, so the title says that too.
+  const title = session.status === 'error' ? 'Could not load' : denied ? 'No access' : to.meta.title
+  document.title = `${title} - Loan App`
   // After moving between pages, put focus on the new heading. Not on the first load.
   if (from !== START_LOCATION && to.path !== from.path) {
     void nextTick(() => document.querySelector('h1')?.focus({ preventScroll: true }))

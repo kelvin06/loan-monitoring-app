@@ -46,9 +46,36 @@ export function changeErrors(fields: ChangeFields, temporary: boolean): Errors<k
   return errors
 }
 
-/** The Worker's message, with what to do next where its message does not say. */
-export function signInFailure({ code, message }: ApiFailure): string {
+// The lock lasts 15 minutes from the last counted try, so what is left of it may be much less.
+const LOCKED = 'Too many failed attempts. Try again later, within 15 minutes.'
+
+/**
+ * The Worker's message, with what to do next where its message does not say. A sign-in with a lender
+ * code is a borrower's.
+ */
+export function signInFailure({ code, message }: ApiFailure, borrower: boolean): string {
   if (code === 'invalid_credentials') return `${message} Check them and try again.`
   if (code === 'lender_suspended') return `${message} Contact the app administrator to have it reactivated.`
+  if (code === 'temp_password_expired') {
+    const whom = borrower ? 'your lender' : 'the app administrator'
+    return `Your temporary password has expired. Ask ${whom} for a new one.`
+  }
+  if (code === 'locked') return LOCKED
   return message
+}
+
+/** A refused password change: what to say, and the field it is about if it is about one. */
+export function changeFailure(
+  { code, message }: ApiFailure,
+  temporary: boolean,
+): { field?: keyof ChangeFields; message: string } {
+  if (code === 'wrong_password') {
+    return { field: 'currentPassword', message: temporary ? 'The temporary password is wrong.' : message }
+  }
+  if (code === 'password_unchanged') {
+    const unchanged = 'The new password must be different from the temporary one.'
+    return { field: 'newPassword', message: temporary ? unchanged : message }
+  }
+  if (code === 'password_length') return { field: 'newPassword', message }
+  return { message: code === 'locked' ? LOCKED : message }
 }

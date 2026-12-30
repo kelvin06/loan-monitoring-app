@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { HOME_TITLES } from '../access'
 import { changePassword } from '../api'
 import FormField from '../components/FormField.vue'
-import { changeErrors, type ChangeFields, type Errors } from '../forms'
+import { changeErrors, changeFailure, type ChangeFields, type Errors } from '../forms'
 import { session, showToast, signedIn, signedOut } from '../session'
 
 const router = useRouter()
@@ -13,7 +13,7 @@ const formElement = useTemplateRef<HTMLFormElement>('formElement')
 // Read once: saving turns a forced change into an ordinary one just before the page is left.
 const user = session.user
 const temporary = !!user?.mustChangePassword
-const email = user && !user.mustChangePassword ? user.email : ''
+const email = user && !user.mustChangePassword ? user.email : session.typedEmail
 const home = user ? { name: user.role, title: HOME_TITLES[user.role] } : null
 
 const form = reactive<ChangeFields>({ currentPassword: '', newPassword: '', repeatPassword: '' })
@@ -44,14 +44,13 @@ async function submit() {
     return
   }
   if (result.code === 'unauthorized') {
-    signedOut(result.message)
+    signedOut('Your session ended. Sign in again.')
     await router.replace({ name: 'sign-in' })
     return
   }
-  if (result.code === 'wrong_password') errors.value = { currentPassword: result.message }
-  else if (result.code === 'password_length' || result.code === 'password_unchanged') {
-    errors.value = { newPassword: result.message }
-  } else failure.value = result.message
+  const refusal = changeFailure(result, temporary)
+  if (refusal.field) errors.value = { [refusal.field]: refusal.message }
+  else failure.value = refusal.message
   await focusProblem()
 }
 </script>

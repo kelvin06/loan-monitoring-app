@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionUser } from '../../src/shared/api'
 import { redirectFor } from '../../src/web/access'
-import { changeErrors, signInErrors, signInFailure } from '../../src/web/forms'
+import type { ApiFailure } from '../../src/web/api'
+import { changeErrors, changeFailure, signInErrors, signInFailure } from '../../src/web/forms'
 
 const temporary: SessionUser = { role: 'borrower', mustChangePassword: true }
 const admin: SessionUser = { role: 'admin', mustChangePassword: false, email: 'a@example.com' }
@@ -76,10 +77,44 @@ describe('changeErrors', () => {
 })
 
 describe('signInFailure', () => {
+  const failure = (code: ApiFailure['code'], message: string) => ({ ok: false as const, code, message })
+
   it('keeps the server message and adds the next step', () => {
     const message = 'The sign-in details are wrong.'
-    expect(signInFailure({ ok: false, code: 'invalid_credentials', message })).toBe(`${message} Check them and try again.`)
-    expect(signInFailure({ ok: false, code: 'locked', message: 'Locked.' })).toBe('Locked.')
-    expect(signInFailure({ ok: false, message: 'No answer.' })).toBe('No answer.')
+    expect(signInFailure(failure('invalid_credentials', message), false)).toBe(`${message} Check them and try again.`)
+    expect(signInFailure({ ok: false, message: 'No answer.' }, false)).toBe('No answer.')
+  })
+
+  it('says whom to ask when a temporary password has expired', () => {
+    const expired = failure('temp_password_expired', 'Expired.')
+    expect(signInFailure(expired, true)).toContain('Ask your lender for a new one.')
+    expect(signInFailure(expired, false)).toContain('Ask the app administrator for a new one.')
+  })
+
+  it('does not promise a full 15 minutes for a lock', () => {
+    expect(signInFailure(failure('locked', 'Locked.'), false)).toContain('within 15 minutes')
+    expect(changeFailure(failure('locked', 'Locked.'), false).message).toContain('within 15 minutes')
+  })
+})
+
+describe('changeFailure', () => {
+  const failure = (code: ApiFailure['code']) => ({ ok: false as const, code, message: 'From the server.' })
+
+  it('says "temporary" while the password is temporary', () => {
+    expect(changeFailure(failure('wrong_password'), true)).toEqual({
+      field: 'currentPassword',
+      message: 'The temporary password is wrong.',
+    })
+    expect(changeFailure(failure('password_unchanged'), true)).toEqual({
+      field: 'newPassword',
+      message: 'The new password must be different from the temporary one.',
+    })
+  })
+
+  it('keeps the server message otherwise, on the field it is about', () => {
+    expect(changeFailure(failure('wrong_password'), false)).toEqual({ field: 'currentPassword', message: 'From the server.' })
+    expect(changeFailure(failure('password_unchanged'), false).field).toBe('newPassword')
+    expect(changeFailure(failure('password_length'), true)).toEqual({ field: 'newPassword', message: 'From the server.' })
+    expect(changeFailure(failure('internal_error'), true)).toEqual({ message: 'From the server.' })
   })
 })

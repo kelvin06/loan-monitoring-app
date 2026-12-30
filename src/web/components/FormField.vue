@@ -10,7 +10,8 @@ const props = defineProps<{
   type?: 'text' | 'email' | 'password'
   hint?: string
   error?: string
-  optional?: boolean
+  /** Shown after the label, for a field that not everyone fills. It is not announced as required. */
+  note?: string
 }>()
 
 const model = defineModel<string>({ required: true })
@@ -22,7 +23,7 @@ const describedBy = computed(
 
 <template>
   <div class="field" :class="{ invalid: error }">
-    <label :for="id">{{ label }} <span v-if="optional" class="opt">(optional)</span></label>
+    <label :for="id">{{ label }} <span v-if="note" class="opt">({{ note }})</span></label>
     <div class="control">
       <input
         v-bind="$attrs"
@@ -30,7 +31,7 @@ const describedBy = computed(
         v-model="model"
         :name="id"
         :type="type ?? 'text'"
-        :aria-required="!optional"
+        :aria-required="!note"
         :aria-invalid="error ? true : undefined"
         :aria-describedby="describedBy"
       />
