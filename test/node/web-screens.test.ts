@@ -280,7 +280,8 @@ describe('borrowerFailure', () => {
 describe('borrower list', () => {
   const rows = (length: number) =>
     Array.from({ length }, (_, id) => ({ id, name: 'A', email: 'a@b', mobile: '1', loanCount: 0, totalOwedCentavos: 0 }))
-  const page = (total: number, shown = total, number = 1) => ({ borrowers: rows(shown), total, page: number, pageSize: 50 })
+  const page = (total: number, shown = total, number = 1) =>
+    ({ asOf: '2026-01-15', borrowers: rows(shown), total, page: number, pageSize: 50 })
 
   it('says what is shown', () => {
     expect(listSummary(page(1), '')).toBe('1 borrower')

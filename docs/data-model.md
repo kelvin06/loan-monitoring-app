@@ -38,7 +38,7 @@ A borrower's name, mobile and address are on `borrowers`. The login email is onl
 
 ### What only the Worker checks
 
-The database does not compute money. The Worker checks these with the calculation engine (`calculation-engine.md`); the routes that save loans and entries do not exist yet:
+The database does not compute money. The Worker checks these with the calculation engine (`calculation-engine.md`); of the entries, only cancellation has a route so far:
 
 - Schedule amounts and due dates follow the flat or diminishing rules.
 - A payment is not above the total owed on its date; a backdated payment leaves no money without an instalment (U4).
@@ -174,6 +174,21 @@ Every `/api/borrowers` route is lender only, on that lender's own borrowers; ano
 - **Fee name:** trimmed; 1 to 60 code points with something visible; no control, line-break or bidi characters and no half of a character; unique in the list. Names are compared ignoring letter case, invisible characters, how an accented letter is encoded (NFC) and extra or different spaces (`feeNameKey`); the name is stored as typed. A new loan uses the same rule.
 - **Save:** replaces everything in one batch. `settings.save` (record type `settings`, record id the lender's) holds the full old and new values including fees; old is null the first time. Saving what is already there writes no audit row and keeps `updated_at`; the comparison is made inside the batch, so a double submission is recorded once. A change of fee order or of letter case alone is a change.
 - **Loans:** saving settings touches no loan.
+
+### Loans, as built
+
+Every loan route is lender only, on that lender's own loans; another role gets 403 `forbidden`, a suspended lender 401. A new loan is made under its borrower (`POST /api/borrowers/:id/loans` and `.../preview`); the rest is under `/api/loans`. Another lender's borrower or loan id answers the same 404 as a missing one, decided before the body is read. The contract is in `src/shared/api.ts`.
+
+- **Preview and create** take the same terms and give the same refusals. The Worker checks the shape of the request, then the fee rules of the settings, then `planLoan`. Only the terms are read: every amount of the schedule and the fees is computed by the engine, so nothing computed can be sent. Preview writes nothing.
+- **Create** is one batch: `loans`, `loan_fees`, `instalments` (both from `json_each`), `loan_seals`, `audit_log`.
+- **Double submission:** the request key is looked up before the terms are judged again. The same key with the same borrower and terms answers with the saved loan, marked already created. With anything different it answers 409 `request_key_conflict` with `error.loanId`, and writes nothing.
+- **List:** a `POST`, so that no name is in a URL; search as for borrowers, 50 per page, latest release first, then latest saved. The status is derived, so with a status filter every matching loan is replayed before paging; without one only the page is.
+- **Ledger:** stored terms, fees and schedule, the replayed figures, and every entry with its reason, reversed mark and allocation. It carries `asOf`, as do the loan list, the borrower list and detail, and the admin's lender list.
+- **A loan that cannot be calculated:** the ledger shows the stored terms, schedule and entries with `figures: null`; the list shows `figures: null` and includes it only with no status filter; cancel answers 500 and writes nothing.
+- **Cancel:** reason trimmed, 1 to 500 code points with something visible, no control or bidi characters except line breaks (stored as `\n`); dated today in Manila by the server; refused with an active payment or payoff. The request key is the entry's: a repeat on the same loan succeeds, a new key on a cancelled loan gets `loan_cancelled`, and a key used on another loan is a conflict.
+- **Audit:** `loan.create` (record type `loan`) holds the money terms, dates and fees with their names, and no borrower name or contact. `loan.cancel` holds only the date; the reason stays on the loan entry.
+- **Session or suspension ending during a write:** both writes are conditional on the asking session still existing, so they write nothing and answer 401.
+- **Cost, not measured on a Worker:** the list reads every matching loan's head row on each request, and with a status filter replays all of them.
 
 ## Sign-in and passwords
 

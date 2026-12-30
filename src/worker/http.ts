@@ -50,7 +50,7 @@ export function pathId(c: Context<AppEnv>): number | null {
 
 /** A service's answer as a response. */
 export function answer<T extends object>(c: Context<AppEnv>, result: Result<T>) {
-  return result.ok ? c.json(result.data) : apiError(c, result.code, result.message)
+  return result.ok ? c.json(result.data) : apiError(c, result.code, result.message, result.loanId)
 }
 
 /** The secret, or null after saying why in the server log. Without it nothing is read or written. */

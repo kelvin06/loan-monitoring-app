@@ -6,10 +6,15 @@ import { newTemporaryPassword, passwordLength, TEMP_PASSWORD_SECONDS } from './c
 export const NAME_MAX = 100
 export const EMAIL_MAX = 254
 
-export type Result<T> = { ok: true; data: T } | { ok: false; code: ApiErrorCode; message?: string }
+export type Result<T> = { ok: true; data: T } | { ok: false; code: ApiErrorCode; message?: string; loanId?: number }
 
 export const done = <T>(data: T): Result<T> => ({ ok: true, data })
-export const fail = (code: ApiErrorCode, message?: string): Result<never> => ({ ok: false, code, message })
+export const fail = (code: ApiErrorCode, message?: string, loanId?: number): Result<never> => ({
+  ok: false,
+  code,
+  message,
+  loanId,
+})
 
 export function cleanedName(typed: string): Result<string> {
   const name = typed.trim()

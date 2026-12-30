@@ -36,6 +36,7 @@ The checks run in the order of the table rows and **one code** is answered: the 
 | `fees_too_high` | the fees together are not below the principal (money released would not be above 0) |
 | `invalid_date` | release or first due date is not a real day |
 | `release_in_future` | release after today |
+| `release_too_old` | release before the same day 5 years ago (from 29 Feb, before 28 Feb) |
 | `first_due_out_of_range` | not 1 to 60 days after release |
 | `invalid_due_days` | semi-monthly: not two different days of 1 to 31, or both 28 or higher. Monthly: days were given |
 | `first_due_not_due_day` | semi-monthly: the first due date is neither of the days, nor a short month's last day standing for one |

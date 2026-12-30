@@ -15,6 +15,7 @@ export type ScheduleRefusal =
   | 'fees_too_high'
   | 'invalid_date'
   | 'release_in_future'
+  | 'release_too_old'
   | 'first_due_out_of_range'
   | 'invalid_due_days'
   | 'first_due_not_due_day'

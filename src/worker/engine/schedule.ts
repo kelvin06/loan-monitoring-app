@@ -1,4 +1,5 @@
 // A new loan: its limits and refusals, fees and schedule (docs/loan-rules.md).
+import { RELEASE_YEARS_MAX } from '../../shared/loans'
 import { hasVisible } from '../../shared/text'
 import { dayInMonth, dayNumber, parseDate, type DateParts } from './dates'
 import { basisPointsOf, halfUp, isBetween, sum } from './money'
@@ -123,7 +124,8 @@ function validFee(fee: FeeInput): boolean {
 /** The whole loan as it would be saved, or the first thing that is wrong with it. `asOf` is today in Manila. */
 export function planLoan(terms: LoanTerms, asOf: string): PlanResult {
   const { loanAmount, downPayment, rateBp, termMonths, method, scheduleType } = terms
-  if (!parseDate(asOf)) throw new RangeError('asOf is not a date')
+  const today = parseDate(asOf)
+  if (!today) throw new RangeError('asOf is not a date')
 
   if (!isBetween(loanAmount, 1, 1_000_000_000)) return refuse('invalid_loan_amount')
   if (!isBetween(downPayment, 0, loanAmount - 1)) return refuse('invalid_down_payment')
@@ -153,6 +155,8 @@ export function planLoan(terms: LoanTerms, asOf: string): PlanResult {
   const first = parseDate(terms.firstDueDate)
   if (!release || !first) return refuse('invalid_date')
   if (terms.releaseDate > asOf) return refuse('release_in_future')
+  // The same day that many years back, or that month's last day (29 Feb).
+  if (terms.releaseDate < dayInMonth(today, -12 * RELEASE_YEARS_MAX, today.day)) return refuse('release_too_old')
   if (!isBetween(dayNumber(first) - dayNumber(release), 1, 60)) return refuse('first_due_out_of_range')
 
   let dueDays: [number, number] | null = null

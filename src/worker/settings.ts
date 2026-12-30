@@ -25,8 +25,8 @@ const MESSAGES = {
 
 const failFee = (code: keyof typeof MESSAGES, index: number) => fail(code, `Fee ${index + 1}: ${MESSAGES[code]}`)
 
-/** The fees as they will be stored, or why they cannot be. */
-function cleanedFees(sent: unknown[]): Result<SettingFee[]> {
+/** The fees as they will be stored, or why they cannot be. A new loan uses the same rule. */
+export function cleanedFees(sent: unknown[]): Result<SettingFee[]> {
   if (sent.length > FEES_MAX) return fail('too_many_fees')
   const fees: SettingFee[] = []
   const names = new Set<string>()

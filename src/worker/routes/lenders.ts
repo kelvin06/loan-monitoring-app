@@ -16,11 +16,10 @@ export const lender = new Hono<AppEnv>()
 
 const admin = [requireSession(), requireRole('admin')] as const
 
-lenders.get('/', ...admin, async (c) =>
-  c.json<LenderListResponse>({
-    lenders: await listLendersWithTotals(c.env.DB, c.var.ctx, manilaDate(c.var.now)),
-  }),
-)
+lenders.get('/', ...admin, async (c) => {
+  const asOf = manilaDate(c.var.now)
+  return c.json<LenderListResponse>({ asOf, lenders: await listLendersWithTotals(c.env.DB, c.var.ctx, asOf) })
+})
 
 lenders.post('/', ...admin, limit, async (c) => {
   const body = await fields(c, ['name', 'email', 'requestKey'])

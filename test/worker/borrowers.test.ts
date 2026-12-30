@@ -473,7 +473,7 @@ describe('loan counts and totals owed', () => {
   it('give the detail only what it names, latest release first', async () => {
     const { ids, cookie } = await seeded('2026-03-25')
     const detail = await view(ids.Ben!, cookie)
-    expect(Object.keys(detail).sort()).toEqual(['borrower', 'loans', 'totalOwedCentavos'])
+    expect(Object.keys(detail).sort()).toEqual(['asOf', 'borrower', 'loans', 'totalOwedCentavos'])
     expect(Object.keys(detail.borrower).sort()).toEqual(['address', 'email', 'id', 'mobile', 'name'])
     expect(detail.borrower).toMatchObject({ name: 'Ben', address: null })
     expect(detail.loans.map((l) => Object.keys(l).sort())).toEqual(

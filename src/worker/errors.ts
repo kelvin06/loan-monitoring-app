@@ -20,6 +20,34 @@ const errors: Record<ApiErrorCode, { status: ContentfulStatusCode; message: stri
   duplicate_fee_name: { status: 400, message: 'Give each fee a different name.' },
   invalid_fee_amount: { status: 400, message: 'Enter a fee amount from PHP 0.01 to 999,999.99.' },
   invalid_fee_percent: { status: 400, message: 'Enter a fee percent from 0.01% to 100%, with at most two decimals.' },
+  invalid_loan_amount: { status: 400, message: 'Enter a loan amount of at most PHP 10,000,000.00.' },
+  invalid_down_payment: { status: 400, message: 'The down payment must be 0 or more and less than the loan amount.' },
+  invalid_principal: { status: 400, message: 'The loan amount less the down payment must be from PHP 100.00 to 1,000,000.00.' },
+  invalid_term: { status: 400, message: 'Enter a term of 1 to 60 whole months.' },
+  invalid_schedule_type: { status: 400, message: 'Choose a monthly or semi-monthly schedule.' },
+  invalid_fee: { status: 400, message: 'Give each fee a name and an amount or percent above zero.' },
+  fees_too_high: { status: 400, message: 'The fees together must be less than the principal.' },
+  invalid_date: { status: 400, message: 'Enter real dates as year, month and day.' },
+  release_in_future: { status: 400, message: 'The release date cannot be in the future.' },
+  release_too_old: { status: 400, message: 'The release date cannot be more than 5 years ago.' },
+  first_due_out_of_range: { status: 400, message: 'The first due date must be 1 to 60 days after the release date.' },
+  invalid_due_days: {
+    status: 400,
+    message: 'Semi-monthly loans need two different due days from 1 to 31, not both 28 or higher. Monthly loans have none.',
+  },
+  first_due_not_due_day: { status: 400, message: 'The first due date must fall on one of the two due days.' },
+  principal_part_not_positive: {
+    status: 400,
+    message: 'These terms give an instalment with no principal. Change the amount, rate or term.',
+  },
+  negative_interest: {
+    status: 400,
+    message: 'These terms give an instalment with negative interest. Change the amount, rate or term.',
+  },
+  invalid_reason: { status: 400, message: 'Enter a reason of 1 to 500 characters that can be seen.' },
+  loan_cancelled: { status: 409, message: 'This loan is already cancelled.' },
+  loan_has_payments: { status: 409, message: 'This loan has payments. Reverse them before cancelling it.' },
+  request_key_conflict: { status: 409, message: 'This form was already used. Check the loan before trying again.' },
   unauthorized: { status: 401, message: 'Sign in to continue.' },
   invalid_credentials: { status: 401, message: 'The sign-in details are wrong.' },
   forbidden_origin: { status: 403, message: 'This request did not come from the app.' },
@@ -38,7 +66,7 @@ const errors: Record<ApiErrorCode, { status: ContentfulStatusCode; message: stri
 }
 
 /** `message` replaces the usual one where a code covers cases that need different words. */
-export function apiError(c: Context, code: ApiErrorCode, message = errors[code].message): Response {
+export function apiError(c: Context, code: ApiErrorCode, message = errors[code].message, loanId?: number): Response {
   const { status } = errors[code]
-  return c.json<ApiErrorBody>({ error: { code, message } }, status)
+  return c.json<ApiErrorBody>({ error: { code, message, loanId } }, status)
 }

@@ -11,7 +11,7 @@ import {
 } from '../../src/worker/credentials.mjs'
 import { changeOwnPassword, createSession } from '../../src/worker/data'
 import { sourceOf } from '../../src/worker/lockout'
-import { accountRow, insert, makeLender, now, scalar, sql, type Lender } from './seed'
+import { accountRow, insert, makeLender, makeLoan, now, scalar, sql, type Lender } from './seed'
 
 const origin = 'http://app.test'
 const PASSWORD = 'correct horse battery'
@@ -725,6 +725,19 @@ describe('every route, as every caller', () => {
   const ownerOnly = { ...all(403), signedOut: 401, lender: 200, otherLender: 404 }
   const bothLenders = { ...all(403), signedOut: 401, lender: 200, otherLender: 200 }
   const person = { name: 'Route Person', email: 'route@example.com', mobile: '09001234567', address: '' }
+  const loanTerms = {
+    loanAmountCentavos: 1000000,
+    downPaymentCentavos: 0,
+    rateBp: 500,
+    termMonths: 6,
+    method: 'flat',
+    scheduleType: 'monthly',
+    releaseDate: '2026-01-15',
+    firstDueDate: '2026-02-15',
+    penaltyBp: 500,
+    graceDays: 3,
+    fees: [],
+  }
 
   const table: Record<string, { body?: unknown; expect: Record<Caller, number> }> = {
     'GET /api/health': { expect: all(200) },
@@ -759,6 +772,12 @@ describe('every route, as every caller', () => {
       body: { method: 'flat', rateBp: 500, penaltyBp: 500, graceDays: 3, fees: [] },
       expect: bothLenders,
     },
+    // ':id' under /borrowers is a borrower of the first lender; under /loans it is a loan of that borrower.
+    'POST /api/borrowers/:id/loans/preview': { body: loanTerms, expect: ownerOnly },
+    'POST /api/borrowers/:id/loans': { body: { ...loanTerms, requestKey: 'route-table-key' }, expect: ownerOnly },
+    'POST /api/loans/search': { body: {}, expect: bothLenders },
+    'GET /api/loans/:id': { expect: ownerOnly },
+    'POST /api/loans/:id/cancel': { body: { reason: 'entered twice', requestKey: 'route-table-key' }, expect: ownerOnly },
   }
 
   // Hono registers middleware, the 405 answers and app.all() alike as ALL, so those are counted one by
@@ -785,6 +804,11 @@ describe('every route, as every caller', () => {
     'ALL /api/borrowers/:id/update', // 405
     'ALL /api/borrowers/:id/reset-password', // 405
     'ALL /api/settings', // 405
+    'ALL /api/borrowers/:id/loans/preview', // 405
+    'ALL /api/borrowers/:id/loans', // 405
+    'ALL /api/loans/search', // 405
+    'ALL /api/loans/:id', // 405
+    'ALL /api/loans/:id/cancel', // 405
   ]
 
   const unlisted = (routes: { method: string; path: string }[]) => {
@@ -827,7 +851,9 @@ describe('every route, as every caller', () => {
     await insert('borrowers', { lender_id: l1.id, name: 'Target', mobile: '0900', request_key: 'target-borrower' }).run()
     const target = await scalar('SELECT max(id) FROM borrowers')
     await insert('accounts', accountRow('borrower', 'target@example.com', l1.id, target)).run()
-    const url = path.replace(':id', String(path.startsWith('/api/borrowers/') ? target : third.id))
+    const loan = await makeLoan(l1, { borrowerId: target })
+    const id = path.startsWith('/api/borrowers/') ? target : path.startsWith('/api/loans/') ? loan : third.id
+    const url = path.replace(':id', String(id))
 
     const callers: Record<Caller, () => Promise<string | undefined>> = {
       signedOut: async () => undefined,
