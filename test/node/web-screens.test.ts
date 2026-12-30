@@ -3,8 +3,18 @@ import { describe, expect, it } from 'vitest'
 import type { SessionUser } from '../../src/shared/api'
 import { redirectFor } from '../../src/web/access'
 import type { ApiFailure } from '../../src/web/api'
-import { manilaDateTime, pesos } from '../../src/web/format'
-import { changeErrors, changeFailure, lenderErrors, lenderFailure, signInErrors, signInFailure } from '../../src/web/forms'
+import { borrowerSearch, forgetBorrowerSearch, lastPage, listSummary, loanBadges, owed } from '../../src/web/borrowerList'
+import { calendarDate, manilaDateTime, pesos } from '../../src/web/format'
+import {
+  borrowerErrors,
+  borrowerFailure,
+  changeErrors,
+  changeFailure,
+  lenderErrors,
+  lenderFailure,
+  signInErrors,
+  signInFailure,
+} from '../../src/web/forms'
 import { lenderFigures, putLender, type LenderRow } from '../../src/web/lenderRows'
 
 const temporary: SessionUser = { role: 'borrower', mustChangePassword: true }
@@ -218,5 +228,107 @@ describe('manilaDateTime', () => {
   it('shows Unix seconds as Manila date and time, 8 hours ahead of UTC', () => {
     expect(manilaDateTime(Date.UTC(2026, 11, 31, 16, 5) / 1000)).toBe('1 Jan 2027, 00:05')
     expect(manilaDateTime(Date.UTC(2026, 8, 9, 6, 0) / 1000)).toBe('9 Sep 2026, 14:00')
+  })
+})
+
+describe('borrowerErrors', () => {
+  const good = { name: 'Ana Sample', email: 'ana@example.com', mobile: '0900 000 0000', address: '' }
+
+  it('passes the details, the address left out or filled, spaces around them aside', () => {
+    expect(borrowerErrors(good)).toEqual({})
+    expect(borrowerErrors({ ...good, mobile: '  +63-900-0000  ', address: ` ${'a'.repeat(200)} ` })).toEqual({})
+  })
+
+  it('asks for what is missing', () => {
+    expect(Object.keys(borrowerErrors({ name: ' ', email: '', mobile: ' ', address: ' ' }))).toEqual([
+      'name',
+      'email',
+      'mobile',
+    ])
+    expect(borrowerErrors({ ...good, name: '' }).name).toBe('Enter the borrower’s full name.')
+  })
+
+  it.each(['123456', '12 34 56', '0900 000 000a', '(0900) 000000', '1'.repeat(21)])('refuses the mobile "%s"', (mobile) =>
+    expect(borrowerErrors({ ...good, mobile }).mobile).toBeDefined(),
+  )
+
+  it.each(['1234567', '1'.repeat(20)])('takes the mobile "%s"', (mobile) =>
+    expect(borrowerErrors({ ...good, mobile }).mobile).toBeUndefined(),
+  )
+
+  it.each(['a'.repeat(201), 'one\ttwo', 'one\u2028two'])('refuses an address of "%s"', (address) =>
+    expect(borrowerErrors({ ...good, address }).address).toBeDefined(),
+  )
+})
+
+describe('borrowerFailure', () => {
+  const failure = (code: ApiFailure['code']) => ({ ok: false as const, code, message: 'From the server.' })
+
+  it('puts a refusal on the field it is about', () => {
+    expect(borrowerFailure(failure('invalid_name')).field).toBe('name')
+    expect(borrowerFailure(failure('invalid_email')).field).toBe('email')
+    expect(borrowerFailure(failure('invalid_mobile')).field).toBe('mobile')
+    expect(borrowerFailure(failure('invalid_address')).field).toBe('address')
+    expect(borrowerFailure(failure('email_taken'))).toEqual({
+      field: 'email',
+      message: 'From the server. Use a different email.',
+    })
+    expect(borrowerFailure(failure('sign_in_unavailable'))).toEqual({ message: 'From the server.' })
+  })
+})
+
+describe('borrower list', () => {
+  const rows = (length: number) =>
+    Array.from({ length }, (_, id) => ({ id, name: 'A', email: 'a@b', mobile: '1', loanCount: 0, totalOwedCentavos: 0 }))
+  const page = (total: number, shown = total, number = 1) => ({ borrowers: rows(shown), total, page: number, pageSize: 50 })
+
+  it('says what is shown', () => {
+    expect(listSummary(page(1), '')).toBe('1 borrower')
+    expect(listSummary(page(4), '')).toBe('4 borrowers')
+    expect(listSummary(page(1), 'ana')).toBe('1 borrower matches “ana”')
+    expect(listSummary(page(2), 'sam')).toBe('2 borrowers match “sam”')
+    expect(listSummary(page(55, 50), '')).toBe('Borrowers 1 to 50 of 55')
+    expect(listSummary(page(55, 5, 2), 'row')).toBe('Borrowers 51 to 55 of 55 matching “row”')
+    expect(listSummary(page(0), 'zz')).toBe('No borrowers match “zz”.')
+    expect(listSummary(page(55, 0, 9), '')).toBe('No borrowers on page 9. There are 55.')
+  })
+
+  it('knows the last page', () => {
+    expect(lastPage(page(0))).toBe(1)
+    expect(lastPage(page(50))).toBe(1)
+    expect(lastPage(page(51))).toBe(2)
+  })
+
+  it('never shows an amount that cannot be calculated as zero', () => {
+    expect(owed(null)).toBe('Unavailable')
+    expect(owed(0)).toBe('₱0.00')
+  })
+
+  it('badges a loan by its status, and as overdue when part of it is late', () => {
+    const figures = { status: 'active' as const, totalOwedCentavos: 100, overdueCentavos: 0 }
+    expect(loanBadges(figures).map((badge) => badge.text)).toEqual(['Active'])
+    expect(loanBadges({ ...figures, overdueCentavos: 1 }).map((badge) => badge.text)).toEqual(['Active', 'Overdue'])
+    expect(loanBadges({ ...figures, status: 'fully_paid' })[0].text).toBe('Fully paid')
+    expect(loanBadges({ ...figures, status: 'cancelled' })[0].text).toBe('Cancelled')
+    expect(loanBadges(null)).toEqual([])
+  })
+
+  it('remembers the search for the same lender only, until sign-out', () => {
+    borrowerSearch('AAAAAA').search = 'ana'
+    borrowerSearch('AAAAAA').page = 2
+    expect(borrowerSearch('AAAAAA')).toMatchObject({ search: 'ana', page: 2 })
+    expect(borrowerSearch('BBBBBB')).toMatchObject({ search: '', page: 1 })
+
+    borrowerSearch('BBBBBB').search = 'ben'
+    forgetBorrowerSearch()
+    expect(borrowerSearch('BBBBBB').search).toBe('')
+  })
+})
+
+describe('calendarDate', () => {
+  it('shows the day as written, whatever the time zone', () => {
+    expect(calendarDate('2026-01-01')).toBe('1 Jan 2026')
+    expect(calendarDate('2028-02-29')).toBe('29 Feb 2028')
+    expect(calendarDate('2026-12-31')).toBe('31 Dec 2026')
   })
 })

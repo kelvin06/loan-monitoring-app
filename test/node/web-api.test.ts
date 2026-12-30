@@ -2,17 +2,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   changePassword,
+  createBorrower,
   createLender,
+  getBorrower,
   getLenders,
   getLenderSelf,
   getMe,
   NO_ANSWER,
+  resetBorrowerPassword,
   resetLenderPassword,
+  searchBorrowers,
   setLenderStatus,
   signIn,
   signOut,
   TIMED_OUT,
   UNEXPECTED,
+  updateBorrower,
   updateLender,
 } from '../../src/web/api'
 
@@ -186,5 +191,67 @@ describe('lenders', () => {
     answer(200, JSON.stringify(body))
 
     expect(await call()).toEqual({ ok: false, message: UNEXPECTED })
+  })
+})
+
+describe('borrowers', () => {
+  const borrower = { id: 7, name: 'Ana', email: 'ana@example.com', mobile: '0900 000 0000', address: null }
+  const row = { id: 7, name: 'Ana', email: 'ana@example.com', mobile: '0900 000 0000', loanCount: 2, totalOwedCentavos: 100 }
+  const list = { borrowers: [row, { ...row, id: 8, totalOwedCentavos: null }], total: 2, page: 1, pageSize: 50 }
+  const loan = {
+    id: 1,
+    releaseDate: '2026-01-10',
+    principalCentavos: 500000,
+    figures: { status: 'active', totalOwedCentavos: 100, overdueCentavos: 0 },
+  }
+  const detail = { borrower, totalOwedCentavos: null, loans: [loan, { ...loan, id: 2, figures: null }] }
+  const issued = { borrower, temporaryPassword: 'abcd-efgh-jkmn-pqrs', temporaryPasswordExpiresAt: 1 }
+  const values = { name: 'Ana', email: 'ana@example.com', mobile: '0900 000 0000', address: '' }
+
+  it.each([
+    ['searchBorrowers', () => searchBorrowers({ search: 'ana@example.com', page: 2 }), '/api/borrowers/search',
+      { search: 'ana@example.com', page: 2 }, list],
+    ['createBorrower', () => createBorrower({ ...values, requestKey: 'key-12345' }), '/api/borrowers',
+      { ...values, requestKey: 'key-12345' }, { ...issued, alreadyCreated: false }],
+    ['updateBorrower', () => updateBorrower(7, values), '/api/borrowers/7/update', values, { borrower }],
+    ['resetBorrowerPassword', () => resetBorrowerPassword(7), '/api/borrowers/7/reset-password', undefined, issued],
+  ])('%s posts to its route, with nothing about a person in the address', async (_name, call, path, sent, body) => {
+    const fetch = answer(200, JSON.stringify(body))
+
+    expect(await call()).toEqual({ ok: true, data: body })
+    const [url, init] = fetch.mock.calls[0]
+    expect(url).toBe(path)
+    expect(init.method).toBe('POST')
+    expect(init.body && JSON.parse(init.body)).toEqual(sent)
+  })
+
+  it('reads one borrower, with a total or loan that cannot be calculated', async () => {
+    const fetch = answer(200, JSON.stringify(detail))
+
+    expect(await getBorrower(7)).toEqual({ ok: true, data: detail })
+    expect(fetch.mock.calls[0][0]).toBe('/api/borrowers/7')
+    expect(fetch.mock.calls[0][1].method).toBe('GET')
+  })
+
+  it.each([
+    ['a list row without its total', () => searchBorrowers({}), { ...list, borrowers: [{ ...row, totalOwedCentavos: undefined }] }],
+    ['a list without its count', () => searchBorrowers({}), { ...list, total: undefined }],
+    ['a page size of zero', () => searchBorrowers({}), { ...list, pageSize: 0 }],
+    ['a loan of an unknown status', () => getBorrower(7), { ...detail, loans: [{ ...loan, figures: { ...loan.figures, status: 'lost' } }] }],
+    ['a loan without figures', () => getBorrower(7), { ...detail, loans: [{ ...loan, figures: undefined }] }],
+    ['a release date that is not one', () => getBorrower(7), { ...detail, loans: [{ ...loan, releaseDate: 'soon' }] }],
+    ['a borrower without an address field', () => getBorrower(7), { ...detail, borrower: { ...borrower, address: undefined } }],
+    ['a create without its password', () => createBorrower({ ...values, requestKey: 'k' }), { borrower, alreadyCreated: false }],
+    ['a reset without its password', () => resetBorrowerPassword(7), { borrower }],
+  ])('is an error for %s', async (_case, call, body) => {
+    answer(200, JSON.stringify(body))
+
+    expect(await call()).toEqual({ ok: false, message: UNEXPECTED })
+  })
+
+  it('accepts a repeated create without a password', async () => {
+    answer(200, JSON.stringify({ borrower, alreadyCreated: true }))
+
+    expect((await createBorrower({ ...values, requestKey: 'key-12345' })).ok).toBe(true)
   })
 })

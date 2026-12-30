@@ -1,4 +1,4 @@
-<!-- The lender's and the borrower's home. Placeholders until borrowers and loans are built. -->
+<!-- The lender's and the borrower's home. Placeholders until loans are built. -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
@@ -46,12 +46,15 @@ onMounted(() => {
 
 <template>
   <template v-if="user">
-    <div class="head">
-      <h1 ref="heading" tabindex="-1">{{ HOME_TITLES[user.role] }}</h1>
-      <p class="muted sub">
-        <template v-if="user.role === 'lender'">{{ self?.name ?? user.lenderName }}</template>
-        <template v-else-if="user.role === 'borrower'">{{ user.name }}, borrowing from {{ user.lenderName }}</template>
-      </p>
+    <div class="head-row narrow">
+      <div class="head-title">
+        <h1 ref="heading" tabindex="-1">{{ HOME_TITLES[user.role] }}</h1>
+        <p class="muted sub">
+          <template v-if="user.role === 'lender'">{{ self?.name ?? user.lenderName }}</template>
+          <template v-else-if="user.role === 'borrower'">{{ user.name }}, borrowing from {{ user.lenderName }}</template>
+        </p>
+      </div>
+      <RouterLink v-if="user.role === 'lender'" class="btn primary" :to="{ name: 'borrower-add' }">Add borrower</RouterLink>
     </div>
 
     <div v-if="user.role === 'lender'" class="panel narrow">
@@ -81,8 +84,11 @@ onMounted(() => {
 
     <div class="panel empty narrow">
       <template v-if="user.role === 'lender'">
-        <h2>Borrowers and loans are not built yet</h2>
-        <p>Adding borrowers, creating loans and recording payments come in a later version.</p>
+        <h2>Loans are not built yet</h2>
+        <p>
+          Creating loans and recording payments come in a later version. You can add and manage
+          <RouterLink :to="{ name: 'borrowers' }">your borrowers</RouterLink> now.
+        </p>
       </template>
       <template v-else-if="user.role === 'borrower'">
         <h2>Your loans are not shown here yet</h2>

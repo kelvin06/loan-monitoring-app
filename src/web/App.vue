@@ -15,6 +15,12 @@ const who = computed(() => {
   return user.role === 'lender' ? user.lenderName : user.name
 })
 
+// Only a lender has more than one page.
+const lenderNav = computed(() => session.user?.role === 'lender' && !session.user.mustChangePassword)
+/** `page` on the page itself, `true` on a page under it. */
+const current = (name: string, under: string) =>
+  route.name === name ? 'page' : route.path.startsWith(under) ? 'true' : undefined
+
 const denied = computed(() => !!route.meta.role && !!session.user && session.user.role !== route.meta.role)
 
 const signingOut = ref(false)
@@ -58,6 +64,10 @@ function skipToContent() {
   <header class="top">
     <div class="top-in">
       <RouterLink class="brand" to="/">Loan App</RouterLink>
+      <nav v-if="lenderNav" class="nav" aria-label="Main">
+        <RouterLink :to="{ name: 'lender' }" :aria-current="current('lender', '/home')">Home</RouterLink>
+        <RouterLink :to="{ name: 'borrowers' }" :aria-current="current('borrowers', '/borrowers')">Borrowers</RouterLink>
+      </nav>
       <div v-if="session.user" class="who">
         <span v-if="who" class="who-name">{{ who }}</span>
         <RouterLink v-if="!session.user.mustChangePassword" class="link" :to="{ name: 'change-password' }">
@@ -83,7 +93,10 @@ function skipToContent() {
       </div>
     </div>
     <NoAccessPage v-else-if="denied" />
-    <RouterView v-else />
+    <!-- Keyed by the path, so that going from one borrower to another starts the page afresh. -->
+    <RouterView v-else v-slot="{ Component }">
+      <component :is="Component" :key="route.path" />
+    </RouterView>
   </main>
   <div class="toast-wrap" role="status">
     <p v-if="session.toast" class="toast">{{ session.toast }}</p>

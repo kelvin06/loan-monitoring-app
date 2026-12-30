@@ -267,9 +267,17 @@ const statusAction = (lender: LenderSummary): LenderAction => (lender.status ===
   <TemporaryPasswordDialog
     v-else-if="dialog?.kind === 'password'"
     :title="dialog.title"
+    :name="dialog.issued.lender.name"
+    :email="dialog.issued.lender.email"
+    :code="dialog.issued.lender.code"
     :issued="dialog.issued"
     @done="close"
-  />
+  >
+    The lender leaves the code empty when signing in; their borrowers type it.
+    <template v-if="dialog.issued.lender.status === 'suspended'" #after>
+      <p class="muted small">This lender is still suspended and cannot sign in until you reactivate them.</p>
+    </template>
+  </TemporaryPasswordDialog>
   <AppDialog v-else-if="dialog?.kind === 'exists'" title="This lender was already added" @close="close">
     <p>
       An earlier try added <strong class="break">{{ dialog.lender.name }}</strong> (<span class="break">{{

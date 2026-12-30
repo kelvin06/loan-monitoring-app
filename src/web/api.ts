@@ -3,7 +3,13 @@ import type {
   ApiErrorBody,
   ApiErrorCode,
   AuthResponse,
+  Borrower,
+  BorrowerDetailResponse,
+  BorrowerListResponse,
+  BorrowerResponse,
   ChangePasswordRequest,
+  CreateBorrowerRequest,
+  CreateBorrowerResponse,
   CreateLenderRequest,
   CreateLenderResponse,
   LenderListResponse,
@@ -11,10 +17,14 @@ import type {
   LenderSelfResponse,
   LenderSummary,
   LenderTotals,
+  ResetBorrowerPasswordResponse,
   ResetLenderPasswordResponse,
+  SearchBorrowersRequest,
   SessionUser,
   SignInRequest,
   SignOutResponse,
+  TemporaryPassword,
+  UpdateBorrowerRequest,
   UpdateLenderRequest,
 } from '../shared/api'
 
@@ -144,10 +154,13 @@ function isLenderResponse(body: unknown): body is LenderResponse {
   return isLender((body as Partial<LenderResponse> | null)?.lender)
 }
 
-function isResetPassword(body: unknown): body is ResetLenderPasswordResponse {
-  if (!isLenderResponse(body)) return false
-  const { temporaryPassword, temporaryPasswordExpiresAt } = body as Partial<ResetLenderPasswordResponse>
+function hasPassword(body: unknown): boolean {
+  const { temporaryPassword, temporaryPasswordExpiresAt } = body as Partial<TemporaryPassword>
   return typeof temporaryPassword === 'string' && typeof temporaryPasswordExpiresAt === 'number'
+}
+
+function isResetPassword(body: unknown): body is ResetLenderPasswordResponse {
+  return isLenderResponse(body) && hasPassword(body)
 }
 
 function isCreated(body: unknown): body is CreateLenderResponse {
@@ -187,4 +200,99 @@ export function resetLenderPassword(id: number): Promise<ApiResult<ResetLenderPa
 
 export function getLenderSelf(): Promise<ApiResult<LenderSelfResponse>> {
   return request('GET', '/api/lender/self', isLenderSelf)
+}
+
+// Borrower management. Lender only; the lender is always the signed-in one.
+
+function isBorrower(value: unknown): value is Borrower {
+  const borrower = value as Partial<Borrower> | null | undefined
+  return (
+    typeof borrower?.id === 'number' &&
+    typeof borrower.name === 'string' &&
+    typeof borrower.email === 'string' &&
+    typeof borrower.mobile === 'string' &&
+    (borrower.address === null || typeof borrower.address === 'string')
+  )
+}
+
+/** Null is an answer (it cannot be calculated); a missing field is not. */
+const isOwed = (value: unknown) => value === null || isWhole(value)
+
+function isBorrowerList(body: unknown): body is BorrowerListResponse {
+  const list = body as Partial<BorrowerListResponse> | null
+  return (
+    Array.isArray(list?.borrowers) &&
+    isWhole(list.total) &&
+    isWhole(list.page) &&
+    isWhole(list.pageSize) &&
+    list.pageSize! > 0 &&
+    list.borrowers.every(
+      (row) =>
+        typeof row?.id === 'number' &&
+        typeof row.name === 'string' &&
+        typeof row.email === 'string' &&
+        typeof row.mobile === 'string' &&
+        isWhole(row.loanCount) &&
+        isOwed(row.totalOwedCentavos),
+    )
+  )
+}
+
+function isLoan(value: unknown): boolean {
+  const loan = value as Partial<BorrowerDetailResponse['loans'][number]> | null | undefined
+  const figures = loan?.figures
+  return (
+    typeof loan?.id === 'number' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(String(loan.releaseDate)) &&
+    isWhole(loan.principalCentavos) &&
+    (figures === null ||
+      ((figures?.status === 'active' || figures?.status === 'fully_paid' || figures?.status === 'cancelled') &&
+        isWhole(figures.totalOwedCentavos) &&
+        isWhole(figures.overdueCentavos)))
+  )
+}
+
+function isBorrowerDetail(body: unknown): body is BorrowerDetailResponse {
+  const detail = body as Partial<BorrowerDetailResponse> | null
+  return (
+    isBorrower(detail?.borrower) &&
+    isOwed(detail.totalOwedCentavos) &&
+    Array.isArray(detail.loans) &&
+    detail.loans.every(isLoan)
+  )
+}
+
+function isBorrowerResponse(body: unknown): body is BorrowerResponse {
+  return isBorrower((body as Partial<BorrowerResponse> | null)?.borrower)
+}
+
+function isBorrowerReset(body: unknown): body is ResetBorrowerPasswordResponse {
+  return isBorrowerResponse(body) && hasPassword(body)
+}
+
+function isBorrowerCreated(body: unknown): body is CreateBorrowerResponse {
+  if (!isBorrowerResponse(body)) return false
+  const { alreadyCreated } = body as Partial<CreateBorrowerResponse>
+  return alreadyCreated === true || (alreadyCreated === false && hasPassword(body))
+}
+
+/** A POST, so that no name or email is ever in a URL. */
+export function searchBorrowers(input: SearchBorrowersRequest): Promise<ApiResult<BorrowerListResponse>> {
+  return request('POST', '/api/borrowers/search', isBorrowerList, input)
+}
+
+export function createBorrower(input: CreateBorrowerRequest): Promise<ApiResult<CreateBorrowerResponse>> {
+  return request('POST', '/api/borrowers', isBorrowerCreated, input)
+}
+
+export function getBorrower(id: number): Promise<ApiResult<BorrowerDetailResponse>> {
+  return request('GET', `/api/borrowers/${id}`, isBorrowerDetail)
+}
+
+export function updateBorrower(id: number, input: UpdateBorrowerRequest): Promise<ApiResult<BorrowerResponse>> {
+  return request('POST', `/api/borrowers/${id}/update`, isBorrowerResponse, input)
+}
+
+export function resetBorrowerPassword(id: number): Promise<ApiResult<ResetBorrowerPasswordResponse>> {
+  return request('POST', `/api/borrowers/${id}/reset-password`, isBorrowerReset)
 }
