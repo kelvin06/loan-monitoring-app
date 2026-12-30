@@ -9,6 +9,7 @@ import type {
   ResetBorrowerPasswordResponse,
   UpdateBorrowerRequest,
 } from '../shared/api'
+import { hasVisible } from '../shared/text'
 import { newPasswordHash, normaliseLogin, passwordLength, throttleKey } from './credentials.mjs'
 import {
   borrowerEmailTaken,
@@ -53,7 +54,8 @@ function cleaned(input: UpdateBorrowerRequest): Result<Cleaned> {
   if (passwordLength(address) > ADDRESS_MAX || /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(address)) {
     return fail('invalid_address')
   }
-  return done({ name: name.data, email: email.data, mobile, address: address || null })
+  // Nothing to see is no address.
+  return done({ name: name.data, email: email.data, mobile, address: hasVisible(address) ? address : null })
 }
 
 /** Each loan's figures, or null for one that cannot be calculated; the others are not affected. */

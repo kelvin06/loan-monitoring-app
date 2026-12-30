@@ -218,7 +218,7 @@ export interface UpdateBorrowerRequest {
   email: string
   /** 7 to 20 characters after trimming: digits, spaces, + and -, at least 7 of them digits. */
   mobile: string
-  /** One line, at most 200 characters after trimming, no control or bidi characters. '' for none. */
+  /** One line, at most 200 characters after trimming, no control or bidi characters. '' (or nothing visible) for none. */
   address: string
 }
 
