@@ -4,9 +4,17 @@ import type {
   ApiErrorCode,
   AuthResponse,
   ChangePasswordRequest,
+  CreateLenderRequest,
+  CreateLenderResponse,
+  LenderListResponse,
+  LenderResponse,
+  LenderSelfResponse,
+  LenderSummary,
+  ResetLenderPasswordResponse,
   SessionUser,
   SignInRequest,
   SignOutResponse,
+  UpdateLenderRequest,
 } from '../shared/api'
 
 /** `code` is there when the Worker said what went wrong; without it there was no usable answer. */
@@ -98,4 +106,72 @@ export function changePassword(input: ChangePasswordRequest): Promise<ApiResult<
 
 export function signOut(): Promise<ApiResult<SignOutResponse>> {
   return request('POST', '/api/auth/sign-out', isSignOut)
+}
+
+// Lender management. Admin only, apart from getLenderSelf.
+
+function isLender(value: unknown): value is LenderSummary {
+  const lender = value as Record<string, unknown> | null | undefined
+  return (
+    typeof lender?.id === 'number' &&
+    typeof lender.code === 'string' &&
+    typeof lender.name === 'string' &&
+    typeof lender.email === 'string' &&
+    (lender.status === 'active' || lender.status === 'suspended') &&
+    typeof lender.borrowerCount === 'number'
+  )
+}
+
+function isLenderList(body: unknown): body is LenderListResponse {
+  const lenders = (body as Partial<LenderListResponse> | null)?.lenders
+  return Array.isArray(lenders) && lenders.every(isLender)
+}
+
+function isLenderResponse(body: unknown): body is LenderResponse {
+  return isLender((body as Partial<LenderResponse> | null)?.lender)
+}
+
+function isResetPassword(body: unknown): body is ResetLenderPasswordResponse {
+  if (!isLenderResponse(body)) return false
+  const { temporaryPassword, temporaryPasswordExpiresAt } = body as Partial<ResetLenderPasswordResponse>
+  return typeof temporaryPassword === 'string' && typeof temporaryPasswordExpiresAt === 'number'
+}
+
+function isCreated(body: unknown): body is CreateLenderResponse {
+  if (!isLenderResponse(body)) return false
+  const { alreadyCreated } = body as Partial<CreateLenderResponse>
+  return alreadyCreated === true || (alreadyCreated === false && isResetPassword(body))
+}
+
+function isLenderSelf(body: unknown): body is LenderSelfResponse {
+  const lender = (body as Partial<LenderSelfResponse> | null)?.lender
+  return (
+    typeof lender?.name === 'string' &&
+    typeof lender.code === 'string' &&
+    (lender.passwordResetAt === null || typeof lender.passwordResetAt === 'number')
+  )
+}
+
+export function getLenders(): Promise<ApiResult<LenderListResponse>> {
+  return request('GET', '/api/lenders', isLenderList)
+}
+
+export function createLender(input: CreateLenderRequest): Promise<ApiResult<CreateLenderResponse>> {
+  return request('POST', '/api/lenders', isCreated, input)
+}
+
+export function updateLender(id: number, input: UpdateLenderRequest): Promise<ApiResult<LenderResponse>> {
+  return request('POST', `/api/lenders/${id}/update`, isLenderResponse, input)
+}
+
+export function setLenderStatus(id: number, action: 'suspend' | 'reactivate'): Promise<ApiResult<LenderResponse>> {
+  return request('POST', `/api/lenders/${id}/${action}`, isLenderResponse)
+}
+
+export function resetLenderPassword(id: number): Promise<ApiResult<ResetLenderPasswordResponse>> {
+  return request('POST', `/api/lenders/${id}/reset-password`, isResetPassword)
+}
+
+export function getLenderSelf(): Promise<ApiResult<LenderSelfResponse>> {
+  return request('GET', '/api/lender/self', isLenderSelf)
 }

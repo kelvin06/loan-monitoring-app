@@ -79,3 +79,35 @@ export function changeFailure(
   if (code === 'password_length') return { field: 'newPassword', message }
   return { message: code === 'locked' ? LOCKED : message }
 }
+
+// The Worker's limits for a lender (src/shared/api.ts).
+const NAME_MAX = 100
+const EMAIL_MAX = 254
+
+export interface LenderFields {
+  name: string
+  email: string
+}
+
+/** Both are trimmed, as the Worker trims them. The name is counted in code points. */
+export function lenderErrors({ name, email }: LenderFields): Errors<keyof LenderFields> {
+  const errors: Errors<keyof LenderFields> = {}
+  const trimmed = name.trim()
+  if (!trimmed) errors.name = 'Enter the lender’s name.'
+  else if ([...trimmed].length > NAME_MAX) errors.name = 'Use a name of 100 characters or fewer.'
+  else if (/[\p{Cc}\p{Cs}]/u.test(trimmed)) errors.name = 'Remove the tab or other hidden characters from the name.'
+  const address = email.trim()
+  if (!address) errors.email = 'Enter an email address.'
+  else if (address.length > EMAIL_MAX || !/^[!-~]+@[!-~]+$/.test(address)) {
+    errors.email = 'Enter an email address like name@example.com, in plain letters and numbers, without spaces.'
+  }
+  return errors
+}
+
+/** A refused add or edit: what to say, and the field it is about if it is about one. */
+export function lenderFailure({ code, message }: ApiFailure): { field?: keyof LenderFields; message: string } {
+  if (code === 'invalid_name') return { field: 'name', message }
+  if (code === 'invalid_email') return { field: 'email', message }
+  if (code === 'email_taken') return { field: 'email', message: `${message} Use a different email.` }
+  return { message }
+}
