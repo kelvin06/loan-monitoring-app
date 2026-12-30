@@ -1,3 +1,6 @@
+/** What the browser tab says for a page. */
+export const documentTitle = (page: string) => `${page} - Loan App`
+
 /**
  * Whole centavos, zero or more, as pesos: 123456 is "₱1,234.56". The digits are split as text, so
  * nothing is divided or rounded.

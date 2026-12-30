@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MyLoanLedgerResponse, MyLoanListResponse, MyPayment } from '../../src/shared/api'
 import { redirectFor } from '../../src/web/access'
 import { getMyLoan, getMyLoans, UNEXPECTED } from '../../src/web/api'
+import { entryName } from '../../src/web/loanViews'
 import { noPaymentsText, paymentShares, paymentsNewestFirst, linkSuffix } from '../../src/web/myLoanViews'
 
 function answer(status: number, body: unknown) {
@@ -164,13 +165,25 @@ describe('borrower views', () => {
     expect(noPaymentsText(null)).toBe('No payments recorded.')
   })
 
-  it('names the release date in each row link, and says which loan is cancelled', () => {
+  it('names the release date and principal in each row link, and says which loan is cancelled', () => {
     const [active, unavailable] = list.loans
     const cancelled = { ...active, figures: { ...active.figures!, status: 'cancelled' as const } }
 
-    expect(linkSuffix(active)).toBe(', loan released 6 Jan 2027')
-    expect(linkSuffix(unavailable)).toBe(', loan released 1 Dec 2026')
-    expect(linkSuffix(cancelled)).toBe(', loan released 6 Jan 2027, cancelled')
+    expect(linkSuffix(active)).toBe(', loan released 6 Jan 2027, principal ₱1,000.00')
+    expect(linkSuffix(unavailable)).toBe(', loan released 1 Dec 2026, principal ₱500.00')
+    expect(linkSuffix(cancelled)).toBe(', loan released 6 Jan 2027, principal ₱1,000.00, cancelled')
+  })
+
+  it('gives two loans released the same day different link names', () => {
+    const [first] = list.loans
+
+    expect(linkSuffix(first)).not.toBe(linkSuffix({ ...first, id: 3, principalCentavos: 200000 }))
+  })
+
+  it('names an entry by its amount and date, so two of one date differ', () => {
+    expect(entryName('Payment', '2027-02-01', 1000)).toBe('Payment of ₱10.00 dated 1 Feb 2027')
+    expect(entryName('Payment', '2027-02-01', 2000)).toBe('Payment of ₱20.00 dated 1 Feb 2027')
+    expect(entryName('Loan cancelled', '2027-02-01', null)).toBe('Loan cancelled dated 1 Feb 2027')
   })
 
   it('sends a borrower home to My loans', () => {

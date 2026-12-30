@@ -2,6 +2,7 @@ import { nextTick, type Component } from 'vue'
 import { createRouter, createWebHistory, START_LOCATION } from 'vue-router'
 import type { Role } from '../shared/api'
 import { HOME_TITLES, redirectFor } from './access'
+import { documentTitle } from './format'
 import AddBorrowerPage from './pages/AddBorrowerPage.vue'
 import BorrowerPage from './pages/BorrowerPage.vue'
 import BorrowersPage from './pages/BorrowersPage.vue'
@@ -91,7 +92,7 @@ router.afterEach((to, from, failure) => {
   const denied = to.meta.role && session.user && session.user.role !== to.meta.role
   // The frame shows the load error in place of the page, so the title says that too.
   const title = session.status === 'error' ? 'Could not load' : denied ? 'No access' : to.meta.title
-  document.title = `${title} - Loan App`
+  document.title = documentTitle(title!)
   // After moving between pages, put focus on the new heading. Not on the first load.
   if (from !== START_LOCATION && to.path !== from.path) {
     void nextTick(() => document.querySelector('h1')?.focus({ preventScroll: true }))

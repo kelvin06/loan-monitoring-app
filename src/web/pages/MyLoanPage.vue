@@ -3,7 +3,7 @@
   terms. It is the lender's ledger without any action on it.
 -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { MyLoanLedgerResponse } from '../../shared/api'
 import { getMyLoan } from '../api'
@@ -13,7 +13,7 @@ import LedgerStanding from '../components/LedgerStanding.vue'
 import LedgerSummary from '../components/LedgerSummary.vue'
 import LoanBadges from '../components/LoanBadges.vue'
 import LoanTerms from '../components/LoanTerms.vue'
-import { calendarDate, pesos } from '../format'
+import { calendarDate, documentTitle, pesos } from '../format'
 import { lostSession } from '../lostSession'
 import { noPaymentsText, paymentShares, paymentsNewestFirst } from '../myLoanViews'
 
@@ -37,11 +37,16 @@ const title = computed(() =>
   ledger.value ? `Loan from ${ledger.value.lenderName}` : notFound.value ? 'Loan not found' : 'Loan',
 )
 
+let left = false
+onUnmounted(() => (left = true))
+
 async function load() {
   if (loading.value) return
   // The error stays on screen while trying again, so that its button keeps the focus.
   loading.value = true
   const result = await getMyLoan(id)
+  // A page that has been left says nothing: after a sign out, its "sign in again" is no news.
+  if (left) return
   loading.value = false
   if (result.ok) {
     ledger.value = result.data
@@ -49,6 +54,8 @@ async function load() {
   } else if (result.code === 'not_found') {
     notFound.value = true
     loadError.value = ''
+    // The router titled the tab before this was known.
+    document.title = documentTitle('Loan not found')
   } else if (!(await lostSession(result, router))) loadError.value = result.message
 }
 

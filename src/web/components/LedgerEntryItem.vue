@@ -5,6 +5,7 @@
 <script setup lang="ts">
 import type { LedgerShare } from '../../shared/api'
 import { calendarDate, pesos } from '../format'
+import { entryName } from '../loanViews'
 import EntryShares from './EntryShares.vue'
 
 defineProps<{
@@ -34,7 +35,7 @@ defineSlots<{ default?: () => unknown; action?: () => unknown }>()
       </div>
     </div>
     <details v-if="shares.length" class="alloc">
-      <summary>Where it went<span class="sr">: {{ title }} dated {{ calendarDate(date) }}</span></summary>
+      <summary>Where it went<span class="sr">: {{ entryName(title, date, cashCentavos) }}</span></summary>
       <EntryShares :parts="shares" />
     </details>
   </li>

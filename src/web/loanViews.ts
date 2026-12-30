@@ -10,7 +10,7 @@ import type {
 } from '../shared/api'
 import { cleanedCancelReason, CANCEL_REASON_MAX } from '../shared/loans'
 import { hasVisible } from '../shared/text'
-import { calendarDate, percent } from './format'
+import { calendarDate, percent, pesos } from './format'
 
 export interface LoanQuery {
   search: string
@@ -91,6 +91,10 @@ const ENTRY_WORDS: Record<LedgerEntry['type'], string> = {
 }
 
 export const entryTitle = ({ type }: LedgerEntry) => ENTRY_WORDS[type]
+
+/** An entry said in full, to tell apart the controls of two entries of one date. */
+export const entryName = (title: string, date: string, cashCentavos: number | null) =>
+  `${title}${cashCentavos === null ? '' : ` of ${pesos(cashCentavos)}`} dated ${calendarDate(date)}`
 
 /** What a reversal undid, for example "Undoes the payment dated 6 Jan 2027". */
 export function reversalText(entry: LedgerEntry, entries: LedgerEntry[]): string {

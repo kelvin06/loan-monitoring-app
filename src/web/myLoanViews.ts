@@ -1,13 +1,14 @@
 // The borrower's loans and ledger as shown. The Worker works the figures out; here they are only shown.
 import type { LedgerShare, MyLoanLedgerResponse, MyLoanListItem, MyPayment } from '../shared/api'
-import { calendarDate } from './format'
+import { calendarDate, pesos } from './format'
 
 /**
  * Tells loans apart for someone hearing the links, which all carry the lender's name. A wrong loan is
- * cancelled and entered again, often with the same date, so a cancelled one says so.
+ * cancelled and entered again, often with the same date and amount, so a cancelled one says so.
  */
-export const linkSuffix = ({ releaseDate, figures }: MyLoanListItem) =>
-  `, loan released ${calendarDate(releaseDate)}${figures?.status === 'cancelled' ? ', cancelled' : ''}`
+export const linkSuffix = ({ releaseDate, principalCentavos, figures }: MyLoanListItem) =>
+  `, loan released ${calendarDate(releaseDate)}, principal ${pesos(principalCentavos)}` +
+  (figures?.status === 'cancelled' ? ', cancelled' : '')
 
 /**
  * Latest first. A payment has no id, so its place in the order entered, which never changes, is the

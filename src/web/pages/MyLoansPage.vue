@@ -1,6 +1,6 @@
 <!-- The borrower's home: their own loans, latest release first. There is nothing to change here. -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import type { MyLoanListItem, MyLoanListResponse } from '../../shared/api'
 import { getMyLoans } from '../api'
@@ -18,11 +18,16 @@ const loadError = ref('')
 
 const anyUnavailable = computed(() => !!list.value?.loans.some((row) => !row.figures))
 
+let left = false
+onUnmounted(() => (left = true))
+
 async function load() {
   if (loading.value) return
   // The error stays on screen while trying again, so that its button keeps the focus.
   loading.value = true
   const result = await getMyLoans()
+  // A page that has been left says nothing: after a sign out, its "sign in again" is no news.
+  if (left) return
   loading.value = false
   if (result.ok) {
     list.value = result.data
