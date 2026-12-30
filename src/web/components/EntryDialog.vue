@@ -1,7 +1,8 @@
 <!--
-  Records a payment, or undoes the latest one: the Worker's figures first, then a confirmation. The
-  date and the amount are the page's, which asks before a changed date is thrown away and keeps the
-  amount on the schedule row.
+  Records a payment, or undoes the latest one: the Worker's figures first, then a confirmation. Figures
+  of a loan that is not as the page showed it are not offered for confirmation. The date and the amount
+  are the page's, which asks before a changed date is thrown away, keeps the amount on the schedule row
+  and finds out what became of a write that got no answer.
 -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
@@ -12,13 +13,16 @@ import {
   checkEntry,
   entryFailure,
   latestPayment,
+  pageIsStale,
   paymentNote,
   rowOutcome,
+  STALE,
   STATUS_WORDS,
   undoNote,
   UNSURE,
   type EntryErrors,
   type EntryKind,
+  type Unanswered,
 } from '../entryForm'
 import { calendarDate, pesos } from '../format'
 import { lostSession } from '../lostSession'
@@ -47,8 +51,10 @@ const emit = defineEmits<{
   saved: [ledger: LoanLedgerResponse, message: string]
   /** The loan may not be as it is shown behind the dialog. */
   outdated: []
-  /** It is a later day than the dialog opened with. */
-  dayChanged: [today: string]
+  /** A write got no usable answer: it may have happened. */
+  unanswered: [write: Unanswered]
+  /** The Worker has since said that it did not. */
+  answered: []
 }>()
 
 const router = useRouter()
@@ -77,6 +83,8 @@ const checking = ref(false)
 const closedOff = ref(false)
 // `busy` is the page's and changes only when it has drawn again, too late to stop a second click.
 let sending = false
+/** The loan as it was on the page when the button was pressed; null once told that it changed. */
+let seen: LoanLedgerResponse | null = props.ledger
 let shownAt = 0
 let alive = true
 onBeforeUnmount(() => (alive = false))
@@ -117,6 +125,12 @@ async function showFailure(message: string) {
   failureNote.value?.focus()
 }
 
+function closeOff() {
+  closedOff.value = true
+  // It can no longer be used, so closing has nothing to ask about.
+  date.value = props.openedOn
+}
+
 /** A refusal: the figures go, and the reason why is shown. */
 async function refused(result: ApiFailure) {
   if (await lostSession(result, router)) return
@@ -124,11 +138,7 @@ async function refused(result: ApiFailure) {
   const { field, message, closedOff: over } = entryFailure(result, typed)
   shown.value = null
   notice.value = ''
-  if (over) {
-    closedOff.value = true
-    // It can no longer be used, so closing has nothing to ask about.
-    date.value = props.openedOn
-  }
+  if (over) closeOff()
   if (!field) return showFailure(message)
   errors.value = { [field]: message }
   await focusError()
@@ -149,11 +159,10 @@ async function load() {
   // Closed while waiting: a preview wrote nothing.
   if (!alive) return
   if (!result.ok) return refused(result)
-  // A page left open overnight would date the payment yesterday without saying so.
-  if (props.kind === 'payment' && date.value === props.openedOn && result.data.asOf !== props.openedOn) {
-    emit('dayChanged', result.data.asOf)
-    await nextTick()
-    return load()
+  if (seen && pageIsStale(result.data, seen)) {
+    emit('outdated')
+    closeOff()
+    return showFailure(STALE)
   }
   shown.value = { preview: result.data, asked: wanted }
   shownAt = performance.now()
@@ -181,22 +190,34 @@ async function confirm() {
   if (sending || checking.value || !figures || performance.now() - shownAt < 400) return
   failure.value = ''
   notice.value = ''
+  const before = props.ledger.entries.map((entry) => entry.id)
   sending = true
   busy.value = true
   const result = await write(figures)
   busy.value = false
   sending = false
   if (result.ok) return emit('saved', result.data, props.kind === 'undo' ? 'Payment undone.' : 'Payment recorded.')
+  // No usable answer: the figures stay, and trying again sends the same request key.
+  if (!result.code || result.code === 'internal_error' || result.code === 'db_unavailable') {
+    emit('unanswered', {
+      kind: props.kind,
+      date: props.target?.date ?? figures.date,
+      cashCentavos: figures.cashCentavos,
+      entryId: props.target?.id ?? null,
+      before,
+      typed,
+    })
+    emit('outdated')
+    return showFailure(result.message + UNSURE)
+  }
+  // The request key is looked up first, so any other refusal means that nothing was saved with it.
+  emit('answered')
   if (result.code === 'loan_changed') {
     notice.value = result.message
+    seen = null
     shown.value = null
     emit('outdated')
     return load()
-  }
-  // No usable answer: the figures stay, and trying again sends the same request key.
-  if (!result.code || result.code === 'internal_error' || result.code === 'db_unavailable') {
-    emit('outdated')
-    return showFailure(result.message + UNSURE)
   }
   await refused(result)
 }

@@ -205,7 +205,7 @@ Lender only, on that lender's own loans, with the same 403, 401 and 404 answers 
 
 ### Lender's due list, as built
 
-`GET /api/lender/due` lists every instalment that is due today or overdue (grace days count as overdue) as of today in Manila, with what is unpaid including penalty, oldest due date first, and both totals. Paid instalments and cancelled loans are left out. A loan that cannot be calculated is named in `uncalculated` so that the screen can say so. It reads and replays every loan of the lender on each request (four queries, however many loans); not measured on a Worker.
+`GET /api/lender/due` lists every instalment that is due today or overdue (grace days count as overdue) as of today in Manila, with what is unpaid including penalty and the loan's principal and release date, oldest due date first, and both totals. Paid instalments and cancelled loans are left out. A loan that cannot be calculated is named in `uncalculated` so that the screen can say so. It reads and replays every loan of the lender on each request (four queries, however many loans); not measured on a Worker.
 
 ## Sign-in and passwords
 

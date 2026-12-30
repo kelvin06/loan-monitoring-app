@@ -15,7 +15,16 @@ import InstalmentItem from '../components/InstalmentItem.vue'
 import LoanBadges from '../components/LoanBadges.vue'
 import PayControls from '../components/PayControls.vue'
 import ScheduleTable from '../components/ScheduleTable.vue'
-import { amountError, canUndo, payRow, type EntryKind } from '../entryForm'
+import {
+  amountError,
+  canUndo,
+  outcomeNote,
+  payRow,
+  wasRecorded,
+  type EntryKind,
+  type Outcome,
+  type Unanswered,
+} from '../entryForm'
 import { calendarDate, percent, pesos } from '../format'
 import { askBeforeLeaving, keepPageWhile } from '../leaveGuard'
 import { entryTitle, INSTALMENT_BADGES, rateText, reversalText, scheduleText } from '../loanViews'
@@ -27,6 +36,7 @@ const router = useRouter()
 const id = Number(useRoute().params.id)
 const heading = useTemplateRef<HTMLElement>('heading')
 const historyHeading = useTemplateRef<HTMLElement>('historyHeading')
+const writeNote = useTemplateRef<HTMLElement>('writeNote')
 
 const ledger = ref<LoanLedgerResponse | null>(null)
 const loading = ref(false)
@@ -53,6 +63,11 @@ const entryForm = ref<{
   requestKey: string
 } | null>(null)
 const recording = ref(false)
+/** A write that got no answer, until the loan has been read again and shows what became of it. */
+let unanswered: Unanswered | null = null
+/** What to say about such a write. */
+const report = ref<{ style: string; text: string } | null>(null)
+let checking = false
 /** A dialog was asked to close with something typed or changed in it. */
 const closing = ref(false)
 let opener: HTMLElement | null = null
@@ -91,6 +106,7 @@ async function load(quiet = false) {
   if (result.ok) {
     ledger.value = result.data
     loadError.value = ''
+    await settle(result.data)
     await nextTick()
     // A refresh can take away a button after its dialog has given focus back to it.
     if (quiet && !dialogOpen() && document.activeElement === document.body) heading.value?.focus()
@@ -121,7 +137,47 @@ function askCancel(event: Event) {
   cancelForm.value = { reason: '', requestKey: crypto.randomUUID() }
 }
 
+/** The values last sent, against the entries the page had before the first try. */
+function noAnswer(write: Unanswered) {
+  unanswered = { ...write, before: unanswered?.before ?? write.before }
+}
+
+async function tell(write: Unanswered, outcome: Outcome) {
+  report.value = outcomeNote(write, outcome)
+  await nextTick()
+  writeNote.value?.focus()
+}
+
+/** The loan was just read: does it have the write that got no answer? */
+async function settle(fresh: LoanLedgerResponse) {
+  if (!unanswered || recording.value) return
+  const recorded = wasRecorded(unanswered, fresh)
+  // While its dialog is open, trying again there is safe, so only a saved one is news.
+  if (!recorded && entryForm.value) return
+  const write = unanswered
+  unanswered = null
+  if (recorded) {
+    if (write.typed) rowAmount.value = ''
+    entryForm.value = null
+    closing.value = false
+  }
+  await tell(write, recorded ? 'recorded' : 'missing')
+}
+
+/** Reads the loan to find out. Nothing new is entered until that has worked. */
+async function check() {
+  if (checking || !unanswered) return
+  checking = true
+  await tell(unanswered, 'checking')
+  await load(true)
+  checking = false
+  if (unanswered) await tell(unanswered, 'unknown')
+}
+
 function openEntry(kind: EntryKind, marked: boolean, target: LedgerEntry | null, button: EventTarget | null) {
+  // Not before the lender has seen what became of the last one.
+  if (unanswered) return void check()
+  report.value = null
   opener = button as HTMLElement
   const today = ledger.value!.asOf
   entryForm.value = { kind, marked, target, date: today, openedOn: today, requestKey: crypto.randomUUID() }
@@ -131,13 +187,6 @@ function openEntry(kind: EntryKind, marked: boolean, target: LedgerEntry | null,
 function reviewAmount(event: Event) {
   rowError.value = amountError(rowAmount.value) ?? ''
   if (!rowError.value) openEntry('payment', false, null, (event as SubmitEvent).submitter)
-}
-
-/** Midnight has passed since the page was loaded. */
-function newDay(today: string) {
-  if (!entryForm.value) return
-  entryForm.value.date = entryForm.value.openedOn = today
-  void load(true)
 }
 
 /** Closes whichever dialog is open. */
@@ -153,10 +202,17 @@ async function closeDialog() {
   ;(near ?? heading.value)?.focus()
 }
 
+/** A long schedule puts the row to pay far down. */
+function goToNext() {
+  const row = [...document.querySelectorAll<HTMLElement>('.pay')].find((other) => other.offsetParent)
+  row?.scrollIntoView({ block: 'center' })
+  row?.focus({ preventScroll: true })
+}
+
 /** A dialog's cancel button or Escape: nothing typed is thrown away without asking. */
 function askClose() {
   if (lostByClosing()) closing.value = true
-  else void closeDialog()
+  else void close()
 }
 
 function keepEditing() {
@@ -168,7 +224,13 @@ function discardTyped() {
   // Asked on leaving the page: go. Asked on closing the dialog: close it.
   if (asking.value) return discard()
   closing.value = false
-  void closeDialog()
+  void close()
+}
+
+/** Closes a dialog by the person's choice, then finds out about a write it got no answer to. */
+async function close() {
+  await closeDialog()
+  await check()
 }
 
 const discardText = computed(() => {
@@ -186,6 +248,8 @@ async function done(updated: LoanLedgerResponse) {
 
 async function recorded(updated: LoanLedgerResponse, message: string) {
   latest++
+  unanswered = null
+  report.value = null
   ledger.value = updated
   if (entryForm.value?.kind === 'payment' && !entryForm.value.marked) rowAmount.value = ''
   showToast(message)
@@ -233,6 +297,9 @@ const undoName = (entry: LedgerEntry) => ` payment of ${pesos(entry.cashCentavos
     <i></i><i></i><i></i><i></i><i></i>
   </div>
   <template v-else>
+    <div v-if="report" ref="writeNote" class="note" :class="report.style" role="alert" tabindex="-1">
+      {{ report.text }}
+    </div>
     <div v-if="ledger.cancellation" class="note warn">
       <p>
         <strong>Cancelled on {{ calendarDate(ledger.cancellation.date) }}.</strong> Nothing is owed and no payments can be
@@ -263,6 +330,9 @@ const undoName = (entry: LedgerEntry) => ` payment of ${pesos(entry.cashCentavos
             <dd class="mid num">{{ pesos(owing.nextDue.amountCentavos) }}</dd>
             <dd class="small muted">
               {{ calendarDate(owing.nextDue.dueDate) }}{{ owing.nextDue.dueDate === ledger.asOf ? ' (today)' : '' }}
+            </dd>
+            <dd v-if="payNumber">
+              <button type="button" class="link small" @click="goToNext">Go to instalment {{ payNumber }}</button>
             </dd>
           </template>
           <dd v-else class="mid">Nothing due</dd>
@@ -500,7 +570,8 @@ const undoName = (entry: LedgerEntry) => ` payment of ${pesos(entry.cashCentavos
     @close="askClose"
     @saved="recorded"
     @outdated="load(true)"
-    @day-changed="newDay"
+    @unanswered="noAnswer"
+    @answered="unanswered = null"
   />
   <!-- On top of the open dialog, which keeps what was typed. -->
   <DiscardDialog v-if="asking || closing" @keep="keepEditing" @discard="discardTyped">

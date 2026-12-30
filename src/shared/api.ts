@@ -575,6 +575,9 @@ export interface DueInstalment {
   loanId: number
   borrowerId: number
   borrowerName: string
+  /** With the principal, tells a borrower's loans apart. */
+  releaseDate: string
+  principalCentavos: number
   number: number
   instalmentCount: number
   dueDate: string

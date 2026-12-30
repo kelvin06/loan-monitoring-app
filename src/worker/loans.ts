@@ -432,7 +432,7 @@ export async function listDue(db: D1Database, ctx: Ctx, today: string): Promise<
   const states = await readLoanStates(db, ctx, heads.map((head) => head.id))
   const instalments: DueInstalment[] = []
   const uncalculated: DueListResponse['uncalculated'] = []
-  for (const { id: loanId, borrowerId, borrowerName } of heads) {
+  for (const { id: loanId, borrowerId, borrowerName, releaseDate, principalCentavos } of heads) {
     const state = states.get(loanId)!
     const replay = replayed(loanId, state, today)
     if (!replay) {
@@ -446,6 +446,8 @@ export async function listDue(db: D1Database, ctx: Ctx, today: string): Promise<
         loanId,
         borrowerId,
         borrowerName,
+        releaseDate,
+        principalCentavos,
         number: row.number,
         instalmentCount: state.instalmentCount,
         dueDate: row.dueDate,

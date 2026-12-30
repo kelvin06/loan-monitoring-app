@@ -579,7 +579,13 @@ describe('the due list', () => {
       dueTodayCentavos: c('2,166.67'),
       uncalculated: [],
     })
-    expect(list.instalments[0]).toMatchObject({ borrowerId: l1.borrowerId, borrowerName: 'Borrower', instalmentCount: 6 })
+    expect(list.instalments[0]).toMatchObject({
+      borrowerId: l1.borrowerId,
+      borrowerName: 'Borrower',
+      instalmentCount: 6,
+      principalCentavos: c('10,000.00'),
+      releaseDate: '2026-01-15',
+    })
   })
 
   it('follows partial payments and undos, and leaves out paid, cancelled and other lenders', async () => {

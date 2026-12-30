@@ -90,6 +90,7 @@ onMounted(load)
               </RouterLink>
               <strong class="num nowrap">{{ pesos(row.unpaidCentavos) }}</strong>
             </div>
+            <p class="small muted">Loan of {{ pesos(row.principalCentavos) }}, released {{ calendarDate(row.releaseDate) }}</p>
             <div class="row-top small muted">
               <span>Instalment {{ row.number }} of {{ row.instalmentCount }}, due {{ calendarDate(row.dueDate) }}</span>
               <span class="badge" :class="INSTALMENT_BADGES[row.status].style">

@@ -603,7 +603,8 @@ function isDueList(body: unknown): body is DueListResponse {
     instalments.every(
       (row) =>
         named(row) &&
-        wholes(row, 'number', 'instalmentCount', 'unpaidCentavos', 'unpaidPenaltyCentavos') &&
+        wholes(row, 'number', 'instalmentCount', 'unpaidCentavos', 'unpaidPenaltyCentavos', 'principalCentavos') &&
+        isDay(row.releaseDate) &&
         isDay(row.dueDate) &&
         (row.status === 'due_today' || row.status === 'overdue'),
     ) &&

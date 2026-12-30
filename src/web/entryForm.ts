@@ -10,7 +10,7 @@ import type {
   PaymentPreviewResponse,
 } from '../shared/api'
 import type { ApiFailure } from './api'
-import { pesos } from './format'
+import { calendarDate, pesos } from './format'
 import { readHundredths } from './settingsForm'
 
 export type EntryKind = 'payment' | 'undo'
@@ -81,7 +81,72 @@ export function entryFailure(
 
 /** What to add when a write got no usable answer: it may have happened. */
 export const UNSURE =
-  ' It may or may not have been recorded. Try again from here: this cannot record it twice. If you close this, check the payments on the loan first.'
+  ' It may or may not have been recorded. Try again from here: this cannot record it twice. If you close this, the loan is checked before anything else can be entered.'
+
+/** Said instead of offering to confirm, when the figures are not of the loan the page showed. */
+export const STALE =
+  'This loan has changed since this page loaded. Check the schedule and payments as they are now before you enter anything else.'
+
+/**
+ * Whether the Worker's figures start from another state than the page showed when the button was
+ * pressed: a new day, another total owed or, for a payment, another instalment next to pay.
+ */
+export function pageIsStale(
+  preview: EntryPreviewResponse | PaymentPreviewResponse,
+  seen: Pick<LoanLedgerResponse, 'asOf' | 'figures'>,
+): boolean {
+  return (
+    preview.asOf !== seen.asOf ||
+    preview.before.totalOwedCentavos !== seen.figures?.totalOwedCentavos ||
+    ('row' in preview && preview.row.number !== payRow(seen))
+  )
+}
+
+/** A write that got no answer, kept until the loan has been read again. */
+export interface Unanswered {
+  kind: EntryKind
+  /** Of the new payment, or of the one being undone. */
+  date: string
+  cashCentavos: number
+  /** The payment being undone; null for a payment. */
+  entryId: number | null
+  /** The entries the page had before the write. */
+  before: number[]
+  /** The amount came from the field on the row. */
+  typed: boolean
+}
+
+/** Whether the loan as read now has what was sent. */
+export function wasRecorded(write: Unanswered, { entries }: Pick<LoanLedgerResponse, 'entries'>): boolean {
+  if (write.kind === 'undo') return !!entries.find((entry) => entry.id === write.entryId)?.reversed
+  return entries.some(
+    (entry) =>
+      entry.type === 'payment' &&
+      !write.before.includes(entry.id) &&
+      entry.date === write.date &&
+      entry.cashCentavos === write.cashCentavos,
+  )
+}
+
+export type Outcome = 'checking' | 'recorded' | 'missing' | 'unknown'
+
+/** What to tell the lender about a write that got no answer, and how the note looks. */
+export function outcomeNote({ kind, date, cashCentavos }: Unanswered, outcome: Outcome) {
+  const payment = `payment of ${pesos(cashCentavos)} dated ${calendarDate(date)}`
+  const undo = kind === 'undo'
+  const text: Record<Outcome, string> = {
+    checking: undo ? `Checking whether the ${payment} was undone…` : `Checking whether your ${payment} was recorded…`,
+    recorded: undo
+      ? `Your undo was recorded: the ${payment} is undone.`
+      : `Your ${payment} was recorded. Do not enter it again.`,
+    missing: undo
+      ? `The ${payment} has not been undone. Check the payments below before you try again.`
+      : `Your ${payment} is not on this loan. Check the payments below before you enter it again.`,
+    unknown: `Could not check whether ${undo ? `the ${payment} was undone` : `your ${payment} was recorded`}, so nothing new can be entered yet. Check the connection, then try again.`,
+  }
+  const style = { checking: '', recorded: 'ok', missing: 'warn', unknown: 'err' }[outcome]
+  return { style, text: text[outcome] }
+}
 
 /** The instalment that can be paid now: the oldest with anything unpaid, on an active loan. */
 export const payRow = ({ figures }: Pick<LoanLedgerResponse, 'figures'>): number | null =>

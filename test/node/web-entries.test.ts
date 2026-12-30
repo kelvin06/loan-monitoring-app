@@ -25,10 +25,14 @@ import {
   checkEntry,
   entryFailure,
   latestPayment,
+  outcomeNote,
+  pageIsStale,
   paymentNote,
   payRow,
   rowOutcome,
   undoNote,
+  wasRecorded,
+  type Unanswered,
 } from '../../src/web/entryForm'
 import { entryTitle } from '../../src/web/loanViews'
 
@@ -214,11 +218,79 @@ describe('what the figures say', () => {
   })
 })
 
+describe('a page that is behind the loan', () => {
+  const seen = (total: number, next: number | null = 2) => ({
+    asOf: '2026-03-25',
+    figures: { ...figures('active', next).figures, totalOwedCentavos: total },
+  })
+
+  it('accepts figures that start from what the page shows', () => {
+    expect(pageIsStale(paymentPreview(), seen(1_000_000))).toBe(false)
+    expect(pageIsStale(preview(), seen(1_000_000))).toBe(false)
+  })
+
+  it('is told by another instalment next to pay, as after a payment elsewhere', () => {
+    expect(pageIsStale(paymentPreview(), seen(1_000_000, 1))).toBe(true)
+  })
+
+  it('is told by another total, as after part of the instalment was paid', () => {
+    expect(pageIsStale(paymentPreview(), seen(1_100_000))).toBe(true)
+    expect(pageIsStale(preview(), seen(900_000))).toBe(true)
+  })
+
+  it('is told by a new day', () => {
+    expect(pageIsStale(paymentPreview({ asOf: '2026-03-26' }), seen(1_000_000))).toBe(true)
+  })
+})
+
+describe('a write that got no answer', () => {
+  const sent: Unanswered = {
+    kind: 'payment',
+    date: '2026-03-25',
+    cashCentavos: 216_667,
+    entryId: null,
+    before: [1],
+    typed: false,
+  }
+  const same = { date: '2026-03-25', cashCentavos: 216_667 }
+
+  it('was recorded when the loan has a new payment of that amount and date', () => {
+    expect(wasRecorded(sent, { entries: [entry(), entry({ id: 2, ...same })] })).toBe(true)
+    // Undone since, but it did arrive.
+    expect(wasRecorded(sent, { entries: [entry({ id: 2, ...same, reversed: true })] })).toBe(true)
+  })
+
+  it('was not when only an entry the page already had, or another payment, is there', () => {
+    expect(wasRecorded(sent, { entries: [entry({ id: 1, ...same })] })).toBe(false)
+    expect(wasRecorded(sent, { entries: [entry({ id: 2, ...same, cashCentavos: 1 })] })).toBe(false)
+    expect(wasRecorded(sent, { entries: [entry({ id: 2, ...same, date: '2026-03-24' })] })).toBe(false)
+  })
+
+  it('tells an undo by the payment it was for', () => {
+    const undo: Unanswered = { ...sent, kind: 'undo', entryId: 1 }
+    expect(wasRecorded(undo, { entries: [entry({ reversed: true })] })).toBe(true)
+    expect(wasRecorded(undo, { entries: [entry()] })).toBe(false)
+  })
+
+  it('says what became of it, naming the payment', () => {
+    expect(outcomeNote(sent, 'recorded')).toEqual({
+      style: 'ok',
+      text: 'Your payment of ₱2,166.67 dated 25 Mar 2026 was recorded. Do not enter it again.',
+    })
+    expect(outcomeNote(sent, 'missing').text).toMatch(/is not on this loan/)
+    expect(outcomeNote(sent, 'unknown')).toMatchObject({ style: 'err' })
+    expect(outcomeNote(sent, 'unknown').text).toMatch(/^Could not check whether your payment .*nothing new can be entered/)
+    expect(outcomeNote({ ...sent, kind: 'undo' }, 'recorded').text).toMatch(/is undone\.$/)
+  })
+})
+
 describe('dueSections', () => {
   const row = (loanId: number, status: DueInstalment['status']): DueInstalment => ({
     loanId,
     borrowerId: 1,
     borrowerName: 'Ana',
+    releaseDate: '2026-01-15',
+    principalCentavos: 1_000_000,
     number: 1,
     instalmentCount: 6,
     dueDate: '2026-03-25',
@@ -325,6 +397,8 @@ describe('API calls', () => {
           loanId: 7,
           borrowerId: 1,
           borrowerName: 'Ana',
+          releaseDate: '2026-01-15',
+          principalCentavos: 1_000_000,
           number: 2,
           instalmentCount: 6,
           dueDate: '2026-03-15',
