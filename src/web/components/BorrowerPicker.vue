@@ -85,9 +85,11 @@ onMounted(() => load(''))
       <template v-if="shown && shown.list.total > shown.list.borrowers.length">
         Showing {{ shown.list.borrowers.length }} of {{ shown.list.total }}. Search to narrow the list.
       </template>
-      <template v-else-if="shown && shown.search">
+      <template v-else-if="shown && shown.search && shown.list.total">
         {{ shown.list.total === 1 ? '1 borrower matches' : `${shown.list.total} borrowers match` }}
       </template>
+      <!-- The panel below says it on screen; this is what is announced. -->
+      <span v-else-if="shown && shown.search" class="sr">No borrowers match.</span>
     </p>
 
     <div v-if="loadError" class="note err">

@@ -200,6 +200,51 @@ export function checkLoan(form: LoanForm): { errors: LoanErrors; request: LoanTe
   }
 }
 
+/** A copy that later typing does not reach, for telling what changed. */
+export const copyOfLoan = (form: LoanForm): LoanForm => ({ ...form, fees: form.fees.map((fee) => ({ ...fee })) })
+
+/** The errors to drop when a field changes: its own, and those that compare another field with it. */
+const STALE: Record<LoanField, LoanField[]> = {
+  amount: ['amount', 'down'],
+  down: ['down', 'amount'],
+  rate: ['rate'],
+  term: ['term'],
+  method: ['method'],
+  schedule: ['schedule', 'day1', 'day2', 'first'],
+  day1: ['day1', 'day2', 'first'],
+  day2: ['day2', 'day1', 'first'],
+  release: ['release', 'first'],
+  first: ['first'],
+  penalty: ['penalty'],
+  grace: ['grace'],
+}
+
+/** The errors still worth showing once the form has gone from `before` to `after`. */
+export function withoutStale(errors: LoanErrors, before: LoanForm, after: LoanForm): LoanErrors {
+  const left: LoanErrors = { ...errors, fees: { ...errors.fees } }
+  for (const field of Object.keys(STALE) as LoanField[]) {
+    if (before[field] === after[field]) continue
+    for (const stale of STALE[field]) delete left[stale]
+    // The fees are measured against the principal.
+    if (field === 'amount' || field === 'down') delete left.list
+  }
+  for (const fee of after.fees) {
+    const was = before.fees.find((row) => row.key === fee.key)
+    if (!was) continue
+    const renamed = was.name !== fee.name
+    const revalued = was.value !== fee.value || was.kind !== fee.kind
+    if (renamed || revalued) delete left.list
+    // A duplicate name is between two rows, so a new name may settle another row's error.
+    for (const [key, error] of Object.entries(left.fees)) {
+      const name = renamed ? undefined : error.name
+      const value = revalued && Number(key) === fee.key ? undefined : error.value
+      if (name || value) left.fees[Number(key)] = { name, value }
+      else delete left.fees[Number(key)]
+    }
+  }
+  return left
+}
+
 /** Refusals about one field. */
 const FIELD_OF: Partial<Record<NonNullable<ApiFailure['code']>, [LoanField | 'list', string]>> = {
   invalid_loan_amount: ['amount', MESSAGES.amountRefused],

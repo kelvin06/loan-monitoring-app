@@ -1,6 +1,6 @@
 <!--
-  Asks for the reason and cancels a loan. The reason and the request key are the page's, so that they
-  outlive the dialog while the "discard changes" question is up.
+  Asks for the reason and cancels a loan. The reason and the request key are the page's, which asks
+  before a typed reason is thrown away.
 -->
 <script setup lang="ts">
 import { nextTick, ref, useTemplateRef } from 'vue'
@@ -59,6 +59,8 @@ async function confirm() {
     return input.value?.focus()
   }
   closedOff.value = result.code === 'loan_cancelled' || result.code === 'loan_has_payments'
+  // The reason can no longer be used, so closing has nothing to ask about.
+  if (closedOff.value) reason.value = ''
   if (closedOff.value || !result.code) emit('outdated')
   const unsure = result.code ? '' : ' The loan may or may not have been cancelled. It is safe to try again.'
   await showFailure(result.message + unsure)

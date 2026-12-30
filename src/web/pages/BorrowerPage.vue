@@ -7,10 +7,11 @@ import { getBorrower } from '../api'
 import { owed } from '../borrowerList'
 import BorrowerEditDialog from '../components/BorrowerEditDialog.vue'
 import BorrowerResetDialog from '../components/BorrowerResetDialog.vue'
+import DiscardDialog from '../components/DiscardDialog.vue'
 import LoanBadges from '../components/LoanBadges.vue'
 import TemporaryPasswordDialog from '../components/TemporaryPasswordDialog.vue'
 import { calendarDate, pesos } from '../format'
-import { keepPageWhile } from '../leaveGuard'
+import { askBeforeLeaving, keepPageWhile } from '../leaveGuard'
 import { lostSession } from '../lostSession'
 import { session, showToast } from '../session'
 
@@ -29,6 +30,10 @@ const notFound = ref(false)
 const dialog = ref<Dialog | null>(null)
 /** An edit or a reset is on its way. */
 const saving = ref(false)
+/** The edit dialog holds changes that are not saved. */
+const edited = ref(false)
+/** The edit dialog was asked to close with such changes. */
+const closing = ref(false)
 let opener: HTMLElement | null = null
 let latest = 0
 
@@ -72,11 +77,14 @@ onMounted(() => load())
 
 function open(next: Dialog, event: Event) {
   opener = event.currentTarget as HTMLElement
+  edited.value = false
   dialog.value = next
 }
 
 async function close() {
   dialog.value = null
+  edited.value = false
+  closing.value = false
   await nextTick()
   if (opener?.isConnected) opener.focus()
   else heading.value?.focus()
@@ -100,6 +108,28 @@ function issued(response: ResetBorrowerPasswordResponse) {
 }
 
 keepPageWhile(() => saving.value || dialog.value?.kind === 'password')
+// After the hold above: a save on its way is waited for, not asked about.
+const { asking, keep, discard } = askBeforeLeaving(
+  () => dialog.value?.kind === 'edit' && edited.value,
+  () => saving.value,
+)
+
+/** Cancel or Escape on the edit dialog: typed changes are not thrown away without asking. */
+function askClose() {
+  if (edited.value) closing.value = true
+  else void close()
+}
+
+function keepEditing() {
+  closing.value = false
+  keep()
+}
+
+function discardEdit() {
+  // Asked on leaving the page: go. Asked on closing the dialog: close it.
+  if (asking.value) return discard()
+  void close()
+}
 </script>
 
 <template>
@@ -231,8 +261,9 @@ keepPageWhile(() => saving.value || dialog.value?.kind === 'password')
   <BorrowerEditDialog
     v-if="dialog?.kind === 'edit' && detail"
     v-model:busy="saving"
+    v-model:changed="edited"
     :borrower="detail.borrower"
-    @close="close"
+    @close="askClose"
     @unsure="load(true)"
     @saved="saved"
   />
@@ -254,4 +285,8 @@ keepPageWhile(() => saving.value || dialog.value?.kind === 'password')
   >
     They sign in with the lender code, their email and this password, then choose their own.
   </TemporaryPasswordDialog>
+  <!-- On top of the edit dialog, which keeps what was typed. -->
+  <DiscardDialog v-if="asking || closing" @keep="keepEditing" @discard="discardEdit">
+    Your changes to this borrower have not been saved.
+  </DiscardDialog>
 </template>

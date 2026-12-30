@@ -3,7 +3,7 @@
   around it says what happens next.
 -->
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { Borrower, CreateBorrowerResponse } from '../../shared/api'
 import { createBorrower, updateBorrower, type ApiFailure } from '../api'
@@ -14,6 +14,8 @@ import FormField from './FormField.vue'
 const props = defineProps<{ borrower?: Borrower }>()
 /** True while a request is on its way. */
 const busy = defineModel<boolean>('busy', { default: false })
+/** True while an edit differs from what is stored, so that closing it can ask first. */
+const changed = defineModel<boolean>('changed', { default: false })
 const emit = defineEmits<{
   cancel: []
   /** A request got no answer, so it may or may not have been saved. */
@@ -41,6 +43,20 @@ const emailChanges = computed(() => {
   const typed = form.email.trim().toLowerCase()
   return !!props.borrower && !!typed && typed !== props.borrower.email.toLowerCase()
 })
+
+watch(
+  () => {
+    const stored = props.borrower
+    return (
+      !!stored &&
+      (form.name.trim() !== stored.name ||
+        form.email.trim() !== stored.email ||
+        form.mobile.trim() !== stored.mobile ||
+        form.address.trim() !== (stored.address ?? ''))
+    )
+  },
+  (now) => (changed.value = now),
+)
 
 async function focusProblem() {
   await nextTick()

@@ -3,7 +3,7 @@
   Worker works out, then save. One page, so that going back to edit keeps what was typed.
 -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { LoanPreviewResponse, LoanTermsRequest } from '../../shared/api'
 import { createLoan, getBorrower, getSettings, previewLoan, type ApiFailure } from '../api'
@@ -16,11 +16,13 @@ import { calendarDate, pesos } from '../format'
 import { askBeforeLeaving, keepPageWhile } from '../leaveGuard'
 import {
   checkLoan,
+  copyOfLoan,
   loanFailure,
   loanFormFrom,
   loanTyped,
   PAST_RELEASE,
   releaseWarning,
+  withoutStale,
   type LoanErrors,
   type LoanForm,
 } from '../loanForm'
@@ -59,6 +61,14 @@ const requestKey = crypto.randomUUID()
 const busy = computed(() => previewing.value || saving.value)
 const semi = computed(() => form.value?.schedule === 'semi_monthly')
 const dirty = () => !saved && !!form.value && loanTyped(form.value) !== prefilled
+
+// An error goes as soon as what it was about is changed.
+watch(
+  () => form.value && copyOfLoan(form.value),
+  (now, before) => {
+    if (now && before) errors.value = withoutStale(errors.value, before, now)
+  },
+)
 
 keepPageWhile(() => saving.value)
 const { asking, keep, discard } = askBeforeLeaving(dirty, () => saving.value)

@@ -27,6 +27,8 @@ const notFound = ref(false)
 /** Set while a cancel is being asked for. One request key per confirmation, resent on retry. */
 const cancelForm = ref<{ reason: string; requestKey: string } | null>(null)
 const cancelling = ref(false)
+/** The dialog was asked to close with a reason typed in it. */
+const closing = ref(false)
 let opener: HTMLElement | null = null
 let latest = 0
 
@@ -91,6 +93,24 @@ async function closeCancel() {
   await nextTick()
   if (opener?.isConnected) opener.focus()
   else heading.value?.focus()
+}
+
+/** "Keep loan" or Escape: a typed reason is not thrown away without asking. */
+function askClose() {
+  if (cancelForm.value?.reason.trim()) closing.value = true
+  else void closeCancel()
+}
+
+function keepEditing() {
+  closing.value = false
+  keep()
+}
+
+function discardReason() {
+  // Asked on leaving the page: go. Asked on closing the dialog: close it.
+  if (asking.value) return discard()
+  closing.value = false
+  void closeCancel()
 }
 
 async function done(updated: LoanLedgerResponse) {
@@ -369,18 +389,20 @@ const reasonLabel = (entry: LedgerEntry) => (entry.type === 'payoff' ? 'Discount
     </div>
   </template>
 
-  <!-- One at a time: the question takes the place of the cancel dialog, which comes back with the reason. -->
-  <DiscardDialog v-if="asking" @keep="keep" @discard="discard">The loan has not been cancelled.</DiscardDialog>
   <CancelLoanDialog
-    v-else-if="cancelForm && loan"
+    v-if="cancelForm && loan"
     v-model:reason="cancelForm.reason"
     v-model:busy="cancelling"
     :loan-id="id"
     :borrower-name="loan.borrower.name"
     :principal-centavos="loan.principalCentavos"
     :request-key="cancelForm.requestKey"
-    @close="closeCancel"
+    @close="askClose"
     @cancelled="done"
     @outdated="load(true)"
   />
+  <!-- On top of the cancel dialog, which keeps what was typed. -->
+  <DiscardDialog v-if="asking || closing" @keep="keepEditing" @discard="discardReason">
+    The reason you typed will be lost.
+  </DiscardDialog>
 </template>

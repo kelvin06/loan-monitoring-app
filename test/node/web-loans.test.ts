@@ -5,12 +5,15 @@ import { cancelLoan, createLoan, getLoan, previewLoan, searchLoans, UNEXPECTED, 
 import { percent } from '../../src/web/format'
 import {
   checkLoan,
+  copyOfLoan,
   loanFailure,
   loanFormFrom,
   loanTyped,
   manilaToday,
   PAST_RELEASE,
   releaseWarning,
+  withoutStale,
+  type LoanErrors,
   type LoanForm,
 } from '../../src/web/loanForm'
 import {
@@ -203,6 +206,45 @@ describe('loanFailure', () => {
     expect(loanFailure(failure('negative_interest'), []).message).toContain('negative interest')
     expect(loanFailure(failure('internal_error'), []).message).toBe('From the server.')
     expect(loanFailure({ ok: false, message: 'No answer.' }, []).message).toBe('No answer.')
+  })
+})
+
+describe('withoutStale', () => {
+  const errors: LoanErrors = { amount: 'a', down: 'd', release: 'r', first: 'f', term: 't', list: 'l', fees: {} }
+
+  const after = (change: Partial<LoanForm>, shown: LoanErrors = errors) => {
+    const before = filled()
+    return withoutStale(shown, before, { ...copyOfLoan(before), ...change })
+  }
+
+  it('keeps every error while nothing changes', () => {
+    expect(after({})).toEqual(errors)
+  })
+
+  it('drops the error of the field that changed, and keeps the others', () => {
+    expect(after({ term: '12' })).toEqual({ ...errors, term: undefined })
+  })
+
+  it('drops what compares another field with the changed one', () => {
+    expect(after({ release: '2026-04-11' })).toEqual({ amount: 'a', down: 'd', term: 't', list: 'l', fees: {} })
+    expect(after({ down: '1' })).toEqual({ release: 'r', first: 'f', term: 't', fees: {} })
+  })
+
+  it('drops a fee error when its row changes, and a name error of any row when a name does', () => {
+    const rows = [feeRow('A', 'fixed', '1'), feeRow('a', 'fixed', '')]
+    const before = filled({ fees: rows })
+    const shown: LoanErrors = {
+      list: 'l',
+      fees: { [rows[0]!.key]: { value: 'v0' }, [rows[1]!.key]: { name: 'n1', value: 'v1' } },
+    }
+    const change = (row: number, part: 'name' | 'value') => {
+      const now = copyOfLoan(before)
+      now.fees[row]![part] += 'x'
+      return withoutStale(shown, before, now)
+    }
+
+    expect(change(0, 'value')).toEqual({ fees: { [rows[1]!.key]: { name: 'n1', value: 'v1' } } })
+    expect(change(0, 'name')).toEqual({ fees: { [rows[0]!.key]: { value: 'v0' }, [rows[1]!.key]: { value: 'v1' } } })
   })
 })
 
