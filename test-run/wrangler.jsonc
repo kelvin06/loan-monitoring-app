@@ -1,0 +1,26 @@
+// Test run mode: the same Worker with a FAKE secret and its own local database (test-run/.wrangler/).
+// Used by `npm test`, `npm run dev:test-run` and the seed. Wrangler looks for secret files next to this
+// file, so the owner's secret in the project root is never loaded here. Never deploy this file.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "loan-app",
+  "main": "../src/worker/index.ts",
+  "compatibility_date": "2026-08-01",
+  "send_metrics": false,
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api", "/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "loan-app",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../migrations"
+    }
+  ],
+  "vars": {
+    // Not a secret: invented for test data only.
+    "APP_SECRET": "fake-test-run-value-never-use-for-real-data"
+  }
+}

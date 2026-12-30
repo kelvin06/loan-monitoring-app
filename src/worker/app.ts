@@ -1,10 +1,21 @@
 import { Hono } from 'hono'
-import type { Env } from './env'
+import type { AppEnv } from './env'
 import { apiError } from './errors'
+import { sameOrigin } from './middleware'
+import { auth } from './routes/auth'
 import { health } from './routes/health'
 
-export function createApp() {
-  const app = new Hono<{ Bindings: Env }>()
+const clock = () => Math.floor(Date.now() / 1000)
+
+/** `now` (Unix seconds) is replaced in tests to move time. */
+export function createApp({ now = clock }: { now?: () => number } = {}) {
+  const app = new Hono<AppEnv>()
+
+  // Outermost, so error answers carry it too.
+  app.use('/api/*', async (c, next) => {
+    await next()
+    c.header('Cache-Control', 'no-store')
+  })
 
   // Hono's onError only receives Error instances; this also covers anything else thrown.
   app.use('*', async (c, next) => {
@@ -16,6 +27,12 @@ export function createApp() {
     }
   })
 
+  app.use('/api/*', sameOrigin)
+  app.use('/api/*', async (c, next) => {
+    c.set('now', now())
+    await next()
+  })
+
   app.onError((error, c) => {
     console.error('unhandled error', error)
     return apiError(c, 'internal_error')
@@ -24,6 +41,7 @@ export function createApp() {
   app.notFound((c) => apiError(c, 'not_found'))
 
   app.route('/api/health', health)
+  app.route('/api/auth', auth)
 
   return app
 }

@@ -1,6 +1,6 @@
-// The web app's API client: what it makes of each kind of answer to GET /api/health.
+// The web app's API client: what it sends, and what it makes of each kind of answer.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getHealth, NO_ANSWER, TIMED_OUT, UNEXPECTED } from '../../src/web/api'
+import { changePassword, getMe, NO_ANSWER, signIn, signOut, TIMED_OUT, UNEXPECTED } from '../../src/web/api'
 
 function answer(status: number, body: string) {
   const fetch = vi.fn().mockResolvedValue(new Response(body, { status }))
@@ -10,44 +10,86 @@ function answer(status: number, body: string) {
 
 afterEach(() => vi.unstubAllGlobals())
 
-describe('getHealth', () => {
-  it('is ok when the server says the database answers', async () => {
-    const fetch = answer(200, '{"ok":true,"db":true}')
+const lender = { role: 'lender', mustChangePassword: false, email: 'a@example.com', lenderName: 'A', lenderCode: 'DEMA23' }
 
-    expect(await getHealth()).toEqual({ ok: true, data: { ok: true, db: true } })
-    expect(fetch.mock.calls[0][0]).toBe('/api/health')
+describe('getMe', () => {
+  it('gives the signed-in person', async () => {
+    const fetch = answer(200, JSON.stringify({ user: lender }))
+
+    expect(await getMe()).toEqual({ ok: true, data: { user: lender } })
+    expect(fetch.mock.calls[0][0]).toBe('/api/auth/me')
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'GET', cache: 'no-store' })
+  })
+
+  it('accepts only the role while the password is temporary', async () => {
+    const user = { role: 'borrower', mustChangePassword: true }
+    answer(200, JSON.stringify({ user }))
+
+    expect(await getMe()).toEqual({ ok: true, data: { user } })
   })
 
   it.each([
+    [401, 'unauthorized', 'Sign in to continue.'],
     [503, 'db_unavailable', 'The database is not available.'],
     [500, 'internal_error', 'Something went wrong.'],
-  ])('passes on the message of a %i', async (status, code, message) => {
+  ])('passes on the code and message of a %i', async (status, code, message) => {
     answer(status, JSON.stringify({ error: { code, message } }))
 
-    expect(await getHealth()).toEqual({ ok: false, message })
+    expect(await getMe()).toEqual({ ok: false, code, message })
   })
 
   it.each([
     ['a web page instead of JSON', 200, '<!doctype html>'],
     ['JSON of another shape', 200, '{"ok":true}'],
     ['JSON null', 200, 'null'],
+    ['an unknown role', 200, '{"user":{"role":"owner","mustChangePassword":true}}'],
+    ['a lender without its code', 200, JSON.stringify({ user: { ...lender, lenderCode: undefined } })],
     ['an error without the error shape', 502, '{"message":"Bad gateway"}'],
-    ['a failed status with a healthy body', 500, '{"ok":true,"db":true}'],
+    ['a failed status with a healthy body', 500, JSON.stringify({ user: lender })],
     ['an empty body', 503, ''],
   ])('is an error for %s', async (_case, status, body) => {
     answer(status, body)
 
-    expect(await getHealth()).toEqual({ ok: false, message: UNEXPECTED })
+    expect(await getMe()).toEqual({ ok: false, message: UNEXPECTED })
   })
 
   it('is an error when the server cannot be reached', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
 
-    expect(await getHealth()).toEqual({ ok: false, message: NO_ANSWER })
+    expect(await getMe()).toEqual({ ok: false, message: NO_ANSWER })
   })
 })
 
-describe('getHealth when the server is too slow', () => {
+describe('writes', () => {
+  it.each([
+    ['signIn', () => signIn({ lenderCode: '', email: 'a@example.com', password: ' pass word ' }), '/api/auth/sign-in',
+      { lenderCode: '', email: 'a@example.com', password: ' pass word ' }],
+    ['changePassword', () => changePassword({ currentPassword: 'old', newPassword: 'new' }), '/api/auth/change-password',
+      { currentPassword: 'old', newPassword: 'new' }],
+  ])('%s posts its fields as JSON, unchanged', async (_name, call, path, sent) => {
+    const fetch = answer(200, JSON.stringify({ user: lender }))
+
+    expect((await call()).ok).toBe(true)
+    const [url, init] = fetch.mock.calls[0]
+    expect(url).toBe(path)
+    expect(init.method).toBe('POST')
+    expect(init.headers['Content-Type']).toBe('application/json')
+    expect(JSON.parse(init.body)).toEqual(sent)
+  })
+
+  it('signOut posts no body', async () => {
+    const fetch = answer(200, '{"ok":true}')
+
+    expect(await signOut()).toEqual({ ok: true, data: { ok: true } })
+    const [url, init] = fetch.mock.calls[0]
+    expect(url).toBe('/api/auth/sign-out')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBeUndefined()
+    expect(init.headers['Content-Type']).toBeUndefined()
+  })
+})
+
+describe('when the server is too slow', () => {
   // The 10 seconds are not waited out: the signal arrives already timed out.
   function timedOut() {
     const reason = new DOMException('The operation timed out.', 'TimeoutError')
@@ -60,14 +102,14 @@ describe('getHealth when the server is too slow', () => {
     const timeout = timedOut()
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new DOMException('', 'TimeoutError')))
 
-    expect(await getHealth()).toEqual({ ok: false, message: TIMED_OUT })
+    expect(await getMe()).toEqual({ ok: false, message: TIMED_OUT })
     expect(timeout).toHaveBeenCalledWith(10_000)
   })
 
   it('says so when the answer stops partway', async () => {
     timedOut()
-    answer(200, '{"ok":')
+    answer(200, '{"user":')
 
-    expect(await getHealth()).toEqual({ ok: false, message: TIMED_OUT })
+    expect(await getMe()).toEqual({ ok: false, message: TIMED_OUT })
   })
 })

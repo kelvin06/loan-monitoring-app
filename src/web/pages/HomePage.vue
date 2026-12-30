@@ -1,48 +1,43 @@
+<!-- One home per role. Placeholders until lenders, borrowers and loans are built. -->
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { getHealth } from '../api'
+import { computed } from 'vue'
+import { HOME_TITLES } from '../access'
+import { session } from '../session'
 
-type Health = { state: 'loading' } | { state: 'ok' } | { state: 'error'; message: string }
-
-const health = ref<Health>({ state: 'loading' })
-
-const view = computed(() => {
-  const current = health.value
-  if (current.state === 'ok') {
-    return { tone: 'ok', title: 'Database is answering', text: 'The app can reach its database.', action: 'Check again' }
-  }
-  if (current.state === 'error') {
-    return { tone: 'err', title: 'Database check failed', text: current.message, action: 'Try again' }
-  }
-  return { tone: '', title: 'Checking the database', text: 'Waiting for the server to answer.', action: 'Checking…' }
-})
-
-async function check() {
-  health.value = { state: 'loading' }
-  const result = await getHealth()
-  health.value = result.ok ? { state: 'ok' } : { state: 'error', message: result.message }
-}
-
-// The button stays in place and focusable while a check runs, so keyboard focus is not lost.
-function checkAgain() {
-  if (health.value.state !== 'loading') void check()
-}
-
-onMounted(check)
+// Only a person with their own password gets this far; null for a moment while signing out.
+const user = computed(() => (session.user && !session.user.mustChangePassword ? session.user : null))
 </script>
 
 <template>
-  <div class="head">
-    <h1 tabindex="-1">Home</h1>
-    <p class="muted">Sign-in and lender pages are not built yet.</p>
-  </div>
-  <div class="note narrow" :class="view.tone">
-    <div role="status">
-      <h2>{{ view.title }}</h2>
-      <p>{{ view.text }}</p>
+  <template v-if="user">
+    <div class="head">
+      <h1 tabindex="-1">{{ HOME_TITLES[user.role] }}</h1>
+      <p class="muted sub">
+        <template v-if="user.role === 'admin'">Signed in as {{ user.email }}</template>
+        <template v-else-if="user.role === 'lender'">{{ user.lenderName }}</template>
+        <template v-else>{{ user.name }}, borrowing from {{ user.lenderName }}</template>
+      </p>
     </div>
-    <button type="button" class="btn" :aria-disabled="health.state === 'loading'" @click="checkAgain">
-      {{ view.action }}
-    </button>
-  </div>
+
+    <dl v-if="user.role === 'lender'" class="panel panel-pad narrow code">
+      <dt>Your lender code</dt>
+      <dd class="code-value">{{ user.lenderCode }}</dd>
+      <dd class="muted">Your borrowers type this code, with their email and password, to sign in.</dd>
+    </dl>
+
+    <div class="panel empty narrow">
+      <template v-if="user.role === 'admin'">
+        <h2>Lender accounts are not built yet</h2>
+        <p>Adding, suspending and reactivating lenders comes in a later version.</p>
+      </template>
+      <template v-else-if="user.role === 'lender'">
+        <h2>Borrowers and loans are not built yet</h2>
+        <p>Adding borrowers, creating loans and recording payments come in a later version.</p>
+      </template>
+      <template v-else>
+        <h2>Your loans are not shown here yet</h2>
+        <p>For your balance and due dates, ask {{ user.lenderName }}.</p>
+      </template>
+    </div>
+  </template>
 </template>

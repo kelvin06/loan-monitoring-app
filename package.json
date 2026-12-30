@@ -28,6 +28,9 @@
     "build": "vite build",
     "preview": "vite build && vite preview",
     "db:migrate": "wrangler d1 migrations apply loan-app --local",
+    "admin": "node scripts/admin.mjs",
+    "test-run:seed": "node scripts/seed-test-run.mjs",
+    "dev:test-run": "vite --mode test-run",
     "test": "vitest run",
     "typecheck": "vue-tsc -p tsconfig.web.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.test.json && tsc -p tsconfig.node.json"
   }
