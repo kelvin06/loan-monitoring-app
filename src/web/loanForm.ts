@@ -87,6 +87,7 @@ export const PAST_RELEASE =
 const MESSAGES = {
   amountMissing: 'Enter the loan amount.',
   amountMax: 'The loan amount can be at most ₱10,000,000.00.',
+  amountRefused: 'Enter a loan amount above 0, at most ₱10,000,000.00, with at most two decimals.',
   money: 'Use digits with at most two decimals, such as 25,000.00.',
   down: 'The down payment must be 0.00 or more and less than the loan amount.',
   principal:
@@ -201,7 +202,7 @@ export function checkLoan(form: LoanForm): { errors: LoanErrors; request: LoanTe
 
 /** Refusals about one field. */
 const FIELD_OF: Partial<Record<NonNullable<ApiFailure['code']>, [LoanField | 'list', string]>> = {
-  invalid_loan_amount: ['amount', MESSAGES.amountMax],
+  invalid_loan_amount: ['amount', MESSAGES.amountRefused],
   invalid_down_payment: ['down', MESSAGES.down],
   invalid_principal: ['amount', MESSAGES.principal],
   invalid_rate: ['rate', MESSAGES.rate],

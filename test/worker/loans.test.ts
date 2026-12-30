@@ -419,6 +419,9 @@ describe('refusals, the same on preview and create', () => {
     expect([shown.status, saved.status]).toEqual([400, 400])
     const said = await errorOf(shown)
     expect(said.code).toBe(code)
+    if (code === 'invalid_loan_amount') {
+      expect(said.message).toBe('Enter a loan amount above 0, at most PHP 10,000,000.00, with at most two decimals.')
+    }
     expect(await errorOf(saved)).toEqual(said)
     expect(await everything()).toBe(before)
   })

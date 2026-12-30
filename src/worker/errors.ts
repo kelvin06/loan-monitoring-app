@@ -20,7 +20,7 @@ const errors: Record<ApiErrorCode, { status: ContentfulStatusCode; message: stri
   duplicate_fee_name: { status: 400, message: 'Give each fee a different name.' },
   invalid_fee_amount: { status: 400, message: 'Enter a fee amount from PHP 0.01 to 999,999.99.' },
   invalid_fee_percent: { status: 400, message: 'Enter a fee percent from 0.01% to 100%, with at most two decimals.' },
-  invalid_loan_amount: { status: 400, message: 'Enter a loan amount of at most PHP 10,000,000.00.' },
+  invalid_loan_amount: { status: 400, message: 'Enter a loan amount above 0, at most PHP 10,000,000.00, with at most two decimals.' },
   invalid_down_payment: { status: 400, message: 'The down payment must be 0 or more and less than the loan amount.' },
   invalid_principal: { status: 400, message: 'The loan amount less the down payment must be from PHP 100.00 to 1,000,000.00.' },
   invalid_term: { status: 400, message: 'Enter a term of 1 to 60 whole months.' },
