@@ -1,13 +1,14 @@
 <!-- The admin's home: the lenders, their borrower count and loan totals, and what can be done with them. -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
-import { onBeforeRouteLeave, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import type { LenderSummary, ResetLenderPasswordResponse } from '../../shared/api'
 import { getLenders } from '../api'
 import AppDialog from '../components/AppDialog.vue'
 import LenderConfirmDialog, { type LenderAction } from '../components/LenderConfirmDialog.vue'
 import LenderFormDialog from '../components/LenderFormDialog.vue'
 import TemporaryPasswordDialog from '../components/TemporaryPasswordDialog.vue'
+import { keepPageWhile } from '../leaveGuard'
 import { lenderFigures, putLender, type LenderRow } from '../lenderRows'
 import { lostSession } from '../lostSession'
 import { session, showToast } from '../session'
@@ -64,6 +65,8 @@ async function retry() {
 onMounted(() => load())
 
 const dialog = ref<Dialog | null>(null)
+/** A dialog's request is on its way. */
+const saving = ref(false)
 let opener: HTMLElement | null = null
 
 function open(next: Dialog, event: Event) {
@@ -108,8 +111,7 @@ function alreadyCreated(lender: LenderSummary) {
   store(lender)
 }
 
-// Back or Forward would take the page away with a password that cannot be shown again.
-onBeforeRouteLeave(() => dialog.value?.kind !== 'password' || !session.user)
+keepPageWhile(() => saving.value || dialog.value?.kind === 'password')
 
 const statusAction = (lender: LenderSummary): LenderAction => (lender.status === 'active' ? 'suspend' : 'reactivate')
 </script>
@@ -248,6 +250,7 @@ const statusAction = (lender: LenderSummary): LenderAction => (lender.status ===
 
   <LenderFormDialog
     v-if="dialog?.kind === 'add' || dialog?.kind === 'edit'"
+    v-model:busy="saving"
     :lender="dialog.kind === 'edit' ? dialog.lender : undefined"
     @close="close"
     @unsure="load(!!lenders)"
@@ -257,6 +260,7 @@ const statusAction = (lender: LenderSummary): LenderAction => (lender.status ===
   />
   <LenderConfirmDialog
     v-else-if="dialog?.kind === 'confirm'"
+    v-model:busy="saving"
     :action="dialog.action"
     :lender="dialog.lender"
     @close="close"
