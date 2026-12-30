@@ -65,7 +65,7 @@ const errors: Record<ApiErrorCode, { status: ContentfulStatusCode; message: stri
     message: 'This loan changed after the figures were shown. Nothing was recorded. Check the new figures.',
   },
   loan_cancelled: { status: 409, message: 'This loan is already cancelled.' },
-  loan_has_payments: { status: 409, message: 'This loan has payments. Reverse them before cancelling it.' },
+  loan_has_payments: { status: 409, message: 'This loan has payments. Undo them before cancelling it.' },
   request_key_conflict: { status: 409, message: 'This form was already used. Check the loan before trying again.' },
   unauthorized: { status: 401, message: 'Sign in to continue.' },
   invalid_credentials: { status: 401, message: 'The sign-in details are wrong.' },
