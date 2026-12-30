@@ -86,7 +86,7 @@ export const penaltyText = (penaltyBp: number, graceDays: number) =>
 const ENTRY_WORDS: Record<LedgerEntry['type'], string> = {
   payment: 'Payment',
   payoff: 'Payoff',
-  reversal: 'Reversal',
+  reversal: 'Payment undone',
   cancel: 'Loan cancelled',
 }
 

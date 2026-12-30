@@ -2,7 +2,7 @@
 
 Lending records for lenders and their borrowers, in Philippine pesos. Vue web app and a TypeScript API (Hono) in one Cloudflare Worker, with a D1 (SQLite) database.
 
-So far: sign-in, sign-out and password change for the admin, lenders and borrowers, the admin's management of lenders, each lender's management of its borrowers, loan defaults and loans (create, list, ledger, cancel), and the calculation engine with the totals on the admin list and on borrowers. Payments cannot be entered in the app yet; the test run mode has invented ones. It runs **locally only**: no Cloudflare account, login or deploy is needed.
+So far: sign-in, sign-out and password change for the admin, lenders and borrowers, the admin's management of lenders, each lender's management of its borrowers, loan defaults and loans (create, list, ledger, cancel), payments and undoing the latest one, the lender's list of what is due, and the calculation engine with the totals on the admin list and on borrowers. Borrowers cannot see their loans in the app yet. It runs **locally only**: no Cloudflare account, login or deploy is needed.
 
 ## Run it
 
@@ -71,7 +71,7 @@ A lender creates a loan for one of its borrowers, prefilled from its settings an
 
 ## Payments and the due list
 
-A lender records a payment (amount and date; "Mark as paid" takes what the oldest unpaid instalment still owes) and can undo the latest payment. Each shows its figures first and records only if the loan has not changed since. Entries are never edited or deleted, and there is no payoff discount. The due list shows instalments due today and overdue.
+A lender records a payment (amount and date; "Mark as paid" takes what the oldest unpaid instalment still owes) and can undo the latest payment. Each shows its figures first and records only if the loan has not changed since. Entries are never edited or deleted, and there is no payoff discount. The lender's Home screen lists instalments due today and overdue.
 
 ## Sign-in rules
 

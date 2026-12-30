@@ -15,6 +15,8 @@ import type {
   CreateLenderResponse,
   CreateLoanRequest,
   CreateLoanResponse,
+  DueListResponse,
+  EntryPreviewResponse,
   LedgerEntry,
   LedgerInstalment,
   LedgerShare,
@@ -31,6 +33,9 @@ import type {
   LoanPreviewResponse,
   LoanTermsRequest,
   NextDue,
+  PaymentPreviewRequest,
+  PaymentPreviewResponse,
+  RecordPaymentRequest,
   ResetBorrowerPasswordResponse,
   ResetLenderPasswordResponse,
   SaveSettingsRequest,
@@ -44,6 +49,7 @@ import type {
   SignInRequest,
   SignOutResponse,
   TemporaryPassword,
+  UndoPaymentRequest,
   UpdateBorrowerRequest,
   UpdateLenderRequest,
 } from '../shared/api'
@@ -567,4 +573,65 @@ export function getLoan(id: number): Promise<ApiResult<LoanLedgerResponse>> {
 
 export function cancelLoan(id: number, input: CancelLoanRequest): Promise<ApiResult<LoanLedgerResponse>> {
   return request('POST', `/api/loans/${id}/cancel`, isLedger, input)
+}
+
+// Payments and undoing them. A preview writes nothing; the write sends back what it showed.
+
+const isStanding = (value: unknown) =>
+  wholes(value, 'totalOwedCentavos') && isLoanStatus((value as { status?: unknown }).status)
+
+function isEntryPreview(body: unknown): body is EntryPreviewResponse {
+  if (!wholes(body, 'seq', 'cashCentavos')) return false
+  const { asOf, date, allocation, before, after } = body as EntryPreviewResponse
+  return isDay(asOf) && isDay(date) && isShares(allocation) && isStanding(before) && isStanding(after)
+}
+
+function isPaymentPreview(body: unknown): body is PaymentPreviewResponse {
+  if (!isEntryPreview(body)) return false
+  const { row } = body as PaymentPreviewResponse
+  return wholes(row, 'number', 'unpaidCentavos', 'unpaidPenaltyCentavos') && isDay(row.dueDate)
+}
+
+function isDueList(body: unknown): body is DueListResponse {
+  if (!wholes(body, 'dueTodayCentavos', 'overdueCentavos')) return false
+  const { asOf, instalments, uncalculated } = body as DueListResponse
+  const named = (row: unknown) =>
+    wholes(row, 'loanId', 'borrowerId') && typeof (row as { borrowerName?: unknown }).borrowerName === 'string'
+  return (
+    isDay(asOf) &&
+    Array.isArray(instalments) &&
+    instalments.every(
+      (row) =>
+        named(row) &&
+        wholes(row, 'number', 'instalmentCount', 'unpaidCentavos', 'unpaidPenaltyCentavos') &&
+        isDay(row.dueDate) &&
+        (row.status === 'due_today' || row.status === 'overdue'),
+    ) &&
+    Array.isArray(uncalculated) &&
+    uncalculated.every(named)
+  )
+}
+
+export function previewPayment(id: number, input: PaymentPreviewRequest): Promise<ApiResult<PaymentPreviewResponse>> {
+  return request('POST', `/api/loans/${id}/payments/preview`, isPaymentPreview, input)
+}
+
+export function recordPayment(id: number, input: RecordPaymentRequest): Promise<ApiResult<LoanLedgerResponse>> {
+  return request('POST', `/api/loans/${id}/payments`, isLedger, input)
+}
+
+export function previewUndo(id: number, entryId: number): Promise<ApiResult<EntryPreviewResponse>> {
+  return request('POST', `/api/loans/${id}/entries/${entryId}/reverse/preview`, isEntryPreview, {})
+}
+
+export function undoPayment(
+  id: number,
+  entryId: number,
+  input: UndoPaymentRequest,
+): Promise<ApiResult<LoanLedgerResponse>> {
+  return request('POST', `/api/loans/${id}/entries/${entryId}/reverse`, isLedger, input)
+}
+
+export function getDueList(): Promise<ApiResult<DueListResponse>> {
+  return request('GET', '/api/lender/due', isDueList)
 }

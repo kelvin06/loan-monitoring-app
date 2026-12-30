@@ -1,10 +1,11 @@
-<!-- The lender's and the borrower's home. Due and overdue payments, and the borrower's loans, are not built yet. -->
+<!-- The lender's home, with what is due today and overdue, and the borrower's, whose loans are not built yet. -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import type { LenderSelfResponse } from '../../shared/api'
 import { HOME_TITLES } from '../access'
 import { getLenderSelf } from '../api'
+import DueList from '../components/DueList.vue'
 import { manilaDateTime } from '../format'
 import { lostSession } from '../lostSession'
 import { session } from '../session'
@@ -46,7 +47,7 @@ onMounted(() => {
 
 <template>
   <template v-if="user">
-    <div class="head-row narrow">
+    <div class="head-row" :class="{ narrow: user.role !== 'lender' }">
       <div class="head-title">
         <h1 ref="heading" tabindex="-1">{{ HOME_TITLES[user.role] }}</h1>
         <p class="muted sub">
@@ -59,6 +60,8 @@ onMounted(() => {
         <RouterLink class="btn primary" :to="{ name: 'loan-new' }">New loan</RouterLink>
       </div>
     </div>
+
+    <DueList v-if="user.role === 'lender'" />
 
     <div v-if="user.role === 'lender'" class="panel narrow">
       <dl class="panel-pad code">
@@ -85,18 +88,9 @@ onMounted(() => {
       </div>
     </div>
 
-    <div class="panel empty narrow">
-      <template v-if="user.role === 'lender'">
-        <h2>Due and overdue payments are not shown here yet</h2>
-        <p>
-          They come in a later version, with recording payments. Until then, see
-          <RouterLink :to="{ name: 'loans' }">your loans</RouterLink> for what is owed and what is next due.
-        </p>
-      </template>
-      <template v-else-if="user.role === 'borrower'">
-        <h2>Your loans are not shown here yet</h2>
-        <p>For your balance and due dates, ask {{ user.lenderName }}.</p>
-      </template>
+    <div v-if="user.role === 'borrower'" class="panel empty narrow">
+      <h2>Your loans are not shown here yet</h2>
+      <p>For your balance and due dates, ask {{ user.lenderName }}.</p>
     </div>
   </template>
 </template>
