@@ -21,18 +21,22 @@ const loading = ref(false)
 
 async function loadSelf() {
   if (loading.value) return
+  // The error stays on screen while trying again, so that its button keeps the focus.
   loading.value = true
-  selfError.value = ''
   const result = await getLenderSelf()
   loading.value = false
-  if (result.ok) self.value = result.data.lender
-  else if (!(await lostSession(result, router))) selfError.value = result.message
+  if (result.ok) {
+    self.value = result.data.lender
+    selfError.value = ''
+  } else if (!(await lostSession(result, router))) selfError.value = result.message
 }
 
 async function retry() {
   await loadSelf()
+  if (selfError.value) return
+  // The button that had focus is gone.
   await nextTick()
-  if (!selfError.value) heading.value?.focus()
+  heading.value?.focus()
 }
 
 onMounted(() => {
@@ -67,7 +71,9 @@ onMounted(() => {
         </template>
         <div v-else-if="selfError" class="note err">
           <p role="alert">Could not load this. {{ selfError }}</p>
-          <button type="button" class="btn" @click="retry">Try again</button>
+          <button type="button" class="btn" :aria-disabled="loading" @click="retry">
+            {{ loading ? 'Trying…' : 'Try again' }}
+          </button>
         </div>
         <p v-else class="muted" role="status">Loading…</p>
       </div>

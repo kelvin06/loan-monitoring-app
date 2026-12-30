@@ -33,10 +33,8 @@ let latest = 0
 /** `quiet` refreshes a list already on screen, and leaves it there if that fails. */
 async function load(quiet = false) {
   const call = ++latest
-  if (!quiet) {
-    loading.value = true
-    loadError.value = ''
-  }
+  // The error stays on screen while trying again, so that its button keeps the focus.
+  if (!quiet) loading.value = true
   const result = await getLenders()
   // A later call has taken over.
   if (call !== latest) return
@@ -55,9 +53,10 @@ async function load(quiet = false) {
 async function retry() {
   if (loading.value) return
   await load()
+  if (loadError.value) return
   // The button that had focus is gone.
   await nextTick()
-  if (!loadError.value) heading.value?.focus()
+  heading.value?.focus()
 }
 
 onMounted(() => load())
@@ -126,16 +125,18 @@ const statusAction = (lender: LenderSummary): LenderAction => (lender.status ===
     <button ref="addButton" type="button" class="btn primary" @click="open({ kind: 'add' }, $event)">Add lender</button>
   </div>
 
-  <div v-if="loading && !lenders" class="panel skel" aria-busy="true">
-    <p class="muted" role="status">Loading lenders…</p>
-    <i></i><i></i><i></i><i></i>
-  </div>
-  <div v-else-if="loadError && !lenders" class="note err narrow">
+  <div v-if="loadError && !lenders" class="note err narrow">
     <div role="alert">
       <h2>Could not load the lenders</h2>
       <p>{{ loadError }}</p>
     </div>
-    <button type="button" class="btn" @click="retry">Try again</button>
+    <button type="button" class="btn" :aria-disabled="loading" @click="retry">
+      {{ loading ? 'Trying…' : 'Try again' }}
+    </button>
+  </div>
+  <div v-else-if="loading && !lenders" class="panel skel" aria-busy="true">
+    <p class="muted" role="status">Loading lenders…</p>
+    <i></i><i></i><i></i><i></i>
   </div>
   <div v-else-if="lenders && !lenders.length" class="panel empty narrow">
     <h2>No lenders yet</h2>
