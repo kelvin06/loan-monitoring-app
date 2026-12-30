@@ -7,7 +7,7 @@ defineOptions({ inheritAttrs: false })
 const props = defineProps<{
   id: string
   label: string
-  type?: 'text' | 'email' | 'password'
+  type?: 'text' | 'email' | 'password' | 'tel' | 'search'
   hint?: string
   error?: string
   /** Shown after the label, for a field that not everyone fills. It is not announced as required. */

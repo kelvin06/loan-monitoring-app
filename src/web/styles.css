@@ -46,6 +46,11 @@ h1:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
 .top-in { max-width: 1120px; margin: 0 auto; padding: 0 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 28px; min-height: 56px; }
 .brand { font-family: var(--display); font-weight: 700; font-size: 17px; color: var(--ink); text-decoration: none; padding: 4px 0; }
 .brand:hover { color: var(--accent-hover); }
+.nav { display: flex; flex-wrap: wrap; gap: 4px; }
+.nav a { color: var(--ink-2); text-decoration: none; padding: 17px 10px 15px; border-bottom: 2px solid transparent; font-weight: 600; }
+.nav a:hover { color: var(--ink); border-bottom-color: var(--line-strong); }
+.nav a[aria-current] { color: var(--accent); border-bottom-color: var(--accent); }
+.nav a:focus-visible { outline-offset: -3px; }
 .who { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 14px; align-items: center; min-width: 0; font-size: 13px; color: var(--ink-2); }
 .who-name { min-width: 0; overflow-wrap: anywhere; text-align: right; }
 main { max-width: 1120px; margin: 0 auto; padding: 28px 24px 72px; }
@@ -60,6 +65,7 @@ main { max-width: 1120px; margin: 0 auto; padding: 28px 24px 72px; }
 .btn:active { background: #e3e6e9; }
 /* Busy, but still focusable: mute the label only, so the focus ring stays at full strength. */
 .btn[aria-disabled="true"] { color: var(--ink-2); cursor: progress; }
+.btn:disabled, .btn:disabled:hover { color: var(--ink-2); background: var(--surface); border-color: var(--line); cursor: default; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .btn.primary:hover, .btn.primary:active, .btn.primary[aria-disabled="true"] { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
 .btn.wide { width: 100%; }
@@ -128,7 +134,47 @@ dl.kv dt { color: var(--ink-2); }
 dl.kv dd { margin: 0; text-align: right; }
 .badge { display: inline-block; font-size: 12px; font-weight: 700; line-height: 1.4; padding: 2px 8px; border-radius: 4px; white-space: nowrap; }
 .b-active { background: var(--accent-soft); color: var(--accent-hover); }
-.b-suspended { background: var(--danger-soft); color: var(--danger); }
+.b-suspended, .b-overdue { background: var(--danger-soft); color: var(--danger); }
+.b-full { background: var(--ok-soft); color: var(--ok); }
+.b-cancelled { background: #eceef0; color: #434a53; border: 1px solid var(--line-strong); }
+.badges { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+
+/* the lender's borrowers */
+.search { max-width: 620px; }
+.search .field { margin-bottom: 12px; }
+.search-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.search-row .control { flex: 1 1 220px; min-width: 0; }
+.list-summary { width: fit-content; max-width: 100%; margin-bottom: 8px; overflow-wrap: anywhere; }
+.list-summary:focus { outline: none; }
+.list-summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.name-link { display: inline-block; min-height: 24px; }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; max-width: 420px; }
+.borrowers-narrow, .loans-narrow { display: none; }
+.borrowers-narrow .name-link { font-size: 16px; }
+
+/* one borrower: loans beside contact details */
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; align-items: start; }
+.section-head { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; align-items: baseline; margin-bottom: 8px; line-height: 30px; }
+.section-head h2, .owed { line-height: 30px; }
+.owed { font: 650 22px/1.3 var(--display); margin-left: 6px; }
+.owed.unavailable { font-size: 17px; }
+h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.contact { margin: 0; }
+.contact dt { font-size: 13px; color: var(--ink-2); margin-top: 12px; }
+.contact dt:first-child { margin-top: 0; }
+.contact dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 1000px) {
+  .cols { grid-template-columns: minmax(0, 1fr); }
+  .contact { max-width: 620px; }
+}
+@media (max-width: 759px) {
+  .borrowers-wide { display: none; }
+  .borrowers-narrow { display: block; }
+}
+@media (max-width: 640px) {
+  .loans-wide { display: none; }
+  .loans-narrow { display: block; }
+}
 
 .skel { padding: 14px; }
 .skel i { display: block; height: 14px; margin: 14px 0; border-radius: 3px; background: #e6e8eb; animation: pulse 1.2s ease-in-out infinite alternate; }
@@ -147,8 +193,9 @@ dialog::backdrop { background: rgb(27 31 36 / .5); }
 .secrets dt { font-size: 13px; color: var(--ink-2); margin-top: 10px; }
 .secrets dt:first-child { margin-top: 0; }
 .secrets dd { margin: 2px 0 0; }
-.copy-row { display: flex; gap: 8px; align-items: stretch; }
-.secret { flex: 1; min-width: 0; font: 600 17px/1.5 ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px; overflow-wrap: anywhere; user-select: all; }
+/* The button goes under the value when there is not room for both, so the value stays on one line. */
+.copy-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.secret { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow-x: auto; font: 600 17px/1.5 ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px; user-select: all; }
 .copy-row .btn { min-width: 76px; }
 
 /* home */
@@ -201,6 +248,7 @@ dl.code dd + dd { margin-top: 4px; }
   .panel-pad { padding: 14px; }
   /* Below 16px, phones zoom the page when a field takes focus. */
   .control input { font-size: 16px; }
+  .nav a { padding: 10px 8px 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

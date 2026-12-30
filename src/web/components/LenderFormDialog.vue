@@ -10,6 +10,8 @@ import AppDialog from './AppDialog.vue'
 import FormField from './FormField.vue'
 
 const props = defineProps<{ lender?: LenderSummary }>()
+/** True while a request is on its way. */
+const busy = defineModel<boolean>('busy', { default: false })
 const emit = defineEmits<{
   close: []
   /** The list may be out of date: a request got no answer, so it may or may not have been saved. */
@@ -25,7 +27,6 @@ const formElement = useTemplateRef<HTMLFormElement>('formElement')
 const form = reactive<LenderFields>({ name: props.lender?.name ?? '', email: props.lender?.email ?? '' })
 const errors = ref<Errors<keyof LenderFields>>({})
 const failure = ref('')
-const busy = ref(false)
 // One per form and resent on every try, so that trying again cannot add a second lender.
 const requestKey = props.lender ? '' : crypto.randomUUID()
 

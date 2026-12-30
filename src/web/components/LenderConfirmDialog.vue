@@ -10,6 +10,8 @@ import AppDialog from './AppDialog.vue'
 export type LenderAction = 'suspend' | 'reactivate' | 'reset'
 
 const props = defineProps<{ action: LenderAction; lender: LenderSummary }>()
+/** True while the request is on its way. */
+const busy = defineModel<boolean>('busy', { default: false })
 const emit = defineEmits<{
   close: []
   /** A request got no answer, so it may or may not have been done. */
@@ -21,7 +23,6 @@ const emit = defineEmits<{
 const router = useRouter()
 const failureNote = useTemplateRef<HTMLElement>('failureNote')
 const failure = ref('')
-const busy = ref(false)
 
 const text = computed(() => {
   const { name } = props.lender

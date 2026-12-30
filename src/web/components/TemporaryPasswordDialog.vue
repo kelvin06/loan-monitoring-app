@@ -1,14 +1,22 @@
 <!--
-  Shows a lender code and temporary password, the only time the password can be seen. Only Done closes
+  For a lender or a borrower: shows the email, lender code and temporary password, the only time the password can be seen. Only Done closes
   it. The password is held in memory only and is gone when this is closed.
 -->
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
-import type { ResetLenderPasswordResponse } from '../../shared/api'
+import type { TemporaryPassword } from '../../shared/api'
 import { manilaDateTime } from '../format'
 import AppDialog from './AppDialog.vue'
 
-defineProps<{ title: string; issued: ResetLenderPasswordResponse }>()
+defineProps<{
+  title: string
+  /** Who the details are for, and the email they sign in with. */
+  name: string
+  email: string
+  /** The lender's code. */
+  code: string
+  issued: TemporaryPassword
+}>()
 const emit = defineEmits<{ done: [] }>()
 
 type Copyable = 'password' | 'code'
@@ -40,12 +48,12 @@ onBeforeUnmount(() => removeEventListener('beforeunload', warn))
 <template>
   <AppDialog :title="title" locked>
     <p>
-      Give <strong class="break">{{ issued.lender.name }}</strong> these details. The password is shown only once: copy it
+      Give <strong class="break">{{ name }}</strong> these details. The password is shown only once: copy it
       before you choose Done.
     </p>
     <dl class="secrets">
       <dt>Email</dt>
-      <dd class="break">{{ issued.lender.email }}</dd>
+      <dd class="break">{{ email }}</dd>
       <dt>Temporary password</dt>
       <dd class="copy-row">
         <code ref="passwordValue" class="secret">{{ issued.temporaryPassword }}</code>
@@ -55,8 +63,8 @@ onBeforeUnmount(() => removeEventListener('beforeunload', warn))
       </dd>
       <dt>Lender code</dt>
       <dd class="copy-row">
-        <code ref="codeValue" class="secret">{{ issued.lender.code }}</code>
-        <button type="button" class="btn small" @click="copy('code', issued.lender.code)">
+        <code ref="codeValue" class="secret">{{ code }}</code>
+        <button type="button" class="btn small" @click="copy('code', code)">
           {{ copied === 'code' ? 'Copied' : 'Copy' }}<span class="sr"> lender code</span>
         </button>
       </dd>
@@ -66,12 +74,10 @@ onBeforeUnmount(() => removeEventListener('beforeunload', warn))
     </p>
     <p v-if="copyError" class="error" role="alert">{{ copyError }}</p>
     <p class="muted small">
-      The password works until {{ manilaDateTime(issued.temporaryPasswordExpiresAt) }} (Manila time). The lender leaves
-      the code empty when signing in; their borrowers type it.
+      The password works until {{ manilaDateTime(issued.temporaryPasswordExpiresAt) }} (Manila time).
+      <slot />
     </p>
-    <p v-if="issued.lender.status === 'suspended'" class="muted small">
-      This lender is still suspended and cannot sign in until you reactivate them.
-    </p>
+    <slot name="after" />
     <div class="form-actions end">
       <button type="button" class="btn primary" @click="emit('done')">Done</button>
     </div>

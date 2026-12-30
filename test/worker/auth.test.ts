@@ -721,6 +721,11 @@ describe('every route, as every caller', () => {
   const signedIn = { ...all(200), signedOut: 401 }
   const adminOnly = { ...all(403), signedOut: 401, admin: 200 }
 
+  // Only the lender who owns the borrower; to the other lender it does not exist.
+  const ownerOnly = { ...all(403), signedOut: 401, lender: 200, otherLender: 404 }
+  const bothLenders = { ...all(403), signedOut: 401, lender: 200, otherLender: 200 }
+  const person = { name: 'Route Person', email: 'route@example.com', mobile: '09001234567', address: '' }
+
   const table: Record<string, { body?: unknown; expect: Record<Caller, number> }> = {
     'GET /api/health': { expect: all(200) },
     // Sign-in answers by what is typed, not by who is signed in.
@@ -739,8 +744,15 @@ describe('every route, as every caller', () => {
     'POST /api/lenders/:id/reactivate': { expect: adminOnly },
     'POST /api/lenders/:id/reset-password': { expect: adminOnly },
     'GET /api/lender/self': {
-      expect: { ...all(403), signedOut: 401, lender: 200, otherLender: 200 },
+      expect: bothLenders,
     },
+    // ':id' is a borrower of the first lender who is none of the callers. Each lender searches and
+    // creates among its own.
+    'POST /api/borrowers/search': { body: {}, expect: bothLenders },
+    'POST /api/borrowers': { body: { ...person, requestKey: 'route-table-key' }, expect: bothLenders },
+    'GET /api/borrowers/:id': { expect: ownerOnly },
+    'POST /api/borrowers/:id/update': { body: person, expect: ownerOnly },
+    'POST /api/borrowers/:id/reset-password': { expect: ownerOnly },
   }
 
   // Hono registers middleware, the 405 answers and app.all() alike as ALL, so those are counted one by
@@ -761,6 +773,11 @@ describe('every route, as every caller', () => {
     'ALL /api/lenders/:id/reactivate', // 405
     'ALL /api/lenders/:id/reset-password', // 405
     'ALL /api/lender/self', // 405
+    'ALL /api/borrowers', // 405
+    'ALL /api/borrowers/search', // 405
+    'ALL /api/borrowers/:id', // 405
+    'ALL /api/borrowers/:id/update', // 405
+    'ALL /api/borrowers/:id/reset-password', // 405
   ]
 
   const unlisted = (routes: { method: string; path: string }[]) => {
@@ -800,7 +817,10 @@ describe('every route, as every caller', () => {
     await setPassword(await scalar('SELECT max(id) FROM accounts'), PASSWORD, { temporary: true })
 
     const third = await makeLender('THRD23')
-    const url = path.replace(':id', String(third.id))
+    await insert('borrowers', { lender_id: l1.id, name: 'Target', mobile: '0900', request_key: 'target-borrower' }).run()
+    const target = await scalar('SELECT max(id) FROM borrowers')
+    await insert('accounts', accountRow('borrower', 'target@example.com', l1.id, target)).run()
+    const url = path.replace(':id', String(path.startsWith('/api/borrowers/') ? target : third.id))
 
     const callers: Record<Caller, () => Promise<string | undefined>> = {
       signedOut: async () => undefined,

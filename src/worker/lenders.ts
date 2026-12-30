@@ -1,6 +1,5 @@
 // The admin's lender management: the rules. HTTP is in routes/lenders.ts, SQL in data.ts.
 import type {
-  ApiErrorCode,
   CreateLenderRequest,
   CreateLenderResponse,
   LenderListItem,
@@ -10,16 +9,7 @@ import type {
   ResetLenderPasswordResponse,
   UpdateLenderRequest,
 } from '../shared/api'
-import { hasVisible } from '../shared/text'
-import {
-  newLenderCode,
-  newPasswordHash,
-  newTemporaryPassword,
-  normaliseLogin,
-  passwordLength,
-  TEMP_PASSWORD_SECONDS,
-  throttleKey,
-} from './credentials.mjs'
+import { newLenderCode, newPasswordHash, normaliseLogin, throttleKey } from './credentials.mjs'
 import {
   findLenderByRequestKey,
   getLender,
@@ -34,27 +24,17 @@ import {
   type Ctx,
 } from './data'
 import { lenderTotals } from './engine/totals'
+import { cleanedEmail, cleanedName, done, fail, isRequestKey, temporary, type Result } from './rules'
 
-export const NAME_MAX = 100
-export const EMAIL_MAX = 254
 const CODE_ATTEMPTS = 10
-
-export type Result<T> = { ok: true; data: T } | { ok: false; code: ApiErrorCode; message?: string }
-
-const done = <T>(data: T): Result<T> => ({ ok: true, data })
-const fail = (code: ApiErrorCode, message?: string): Result<never> => ({ ok: false, code, message })
 
 /** Name and email as they will be stored, or why they cannot be. */
 function cleaned(input: UpdateLenderRequest): Result<UpdateLenderRequest> {
-  const name = input.name.trim()
-  // Control characters, and halves of a character, which the database cannot store as typed.
-  // Bidi controls would reorder the text around the name. Other format characters stay: emoji join with one.
-  if (/\p{Bidi_Control}/u.test(name)) return fail('invalid_name', 'Remove hidden text-direction characters from the name.')
-  if (!hasVisible(name) || passwordLength(name) > NAME_MAX || /[\p{Cc}\p{Cs}]/u.test(name)) return fail('invalid_name')
-  // The same rule as scripts/admin.mjs: SQLite ignores case only for ASCII.
-  const email = input.email.trim()
-  if (email.length > EMAIL_MAX || !/^[!-~]+@[!-~]+$/.test(email)) return fail('invalid_email')
-  return done({ name, email })
+  const name = cleanedName(input.name)
+  if (!name.ok) return name
+  const email = cleanedEmail(input.email)
+  if (!email.ok) return email
+  return done({ name: name.data, email: email.data })
 }
 
 /**
@@ -76,10 +56,6 @@ export async function listLendersWithTotals(db: D1Database, ctx: Ctx, today: str
   })
 }
 
-function temporary(now: number) {
-  return { password: newTemporaryPassword(), expiresAt: now + TEMP_PASSWORD_SECONDS }
-}
-
 /**
  * A repeated requestKey answers with the lender it made before, without a password; this is looked up
  * before the email, which that lender itself is using.
@@ -90,7 +66,7 @@ export async function createLender(
   input: CreateLenderRequest & { secret: string; now: number },
 ): Promise<Result<CreateLenderResponse>> {
   const { requestKey, secret, now } = input
-  if (!/^[!-~]{8,64}$/.test(requestKey)) return fail('invalid_request')
+  if (!isRequestKey(requestKey)) return fail('invalid_request')
   const values = cleaned(input)
   if (!values.ok) return values
   const { name, email } = values.data

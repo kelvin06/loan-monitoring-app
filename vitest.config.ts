@@ -18,7 +18,12 @@ export default defineConfig(async () => {
               miniflare: { bindings: { TEST_MIGRATIONS: migrations, APP_SECRET: 'fake-unit-test-value-0123456789abcdef' } },
             }),
           ],
-          test: { name: 'worker', include: ['test/worker/**/*.test.ts'] },
+          test: {
+            name: 'worker',
+            include: ['test/worker/**/*.test.ts'],
+            // The lockout tests hash dozens of passwords each, close to the 5 s default on a busy machine.
+            testTimeout: 30_000,
+          },
         },
         {
           test: {

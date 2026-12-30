@@ -9,6 +9,8 @@ const errors: Record<ApiErrorCode, { status: ContentfulStatusCode; message: stri
   wrong_password: { status: 400, message: 'The current password is wrong.' },
   invalid_name: { status: 400, message: 'Enter a name of 1 to 100 characters that can be seen.' },
   invalid_email: { status: 400, message: 'Enter an email address in plain letters and numbers, without spaces.' },
+  invalid_mobile: { status: 400, message: 'Enter a mobile number with at least 7 digits, using only digits, spaces, + and -.' },
+  invalid_address: { status: 400, message: 'Enter the address on one line, in at most 200 characters.' },
   unauthorized: { status: 401, message: 'Sign in to continue.' },
   invalid_credentials: { status: 401, message: 'The sign-in details are wrong.' },
   forbidden_origin: { status: 403, message: 'This request did not come from the app.' },

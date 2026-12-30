@@ -2,6 +2,9 @@ import { nextTick, type Component } from 'vue'
 import { createRouter, createWebHistory, START_LOCATION } from 'vue-router'
 import type { Role } from '../shared/api'
 import { HOME_TITLES, redirectFor } from './access'
+import AddBorrowerPage from './pages/AddBorrowerPage.vue'
+import BorrowerPage from './pages/BorrowerPage.vue'
+import BorrowersPage from './pages/BorrowersPage.vue'
 import ChangePasswordPage from './pages/ChangePasswordPage.vue'
 import HomePage from './pages/HomePage.vue'
 import LendersPage from './pages/LendersPage.vue'
@@ -39,6 +42,20 @@ export const router = createRouter({
     home('/admin', 'admin', LendersPage),
     home('/home', 'lender'),
     home('/my', 'borrower'),
+    // No name, email or search term is ever part of these addresses.
+    { path: '/borrowers', name: 'borrowers', component: BorrowersPage, meta: { title: 'Borrowers', role: 'lender' } },
+    {
+      path: '/borrowers/new',
+      name: 'borrower-add',
+      component: AddBorrowerPage,
+      meta: { title: 'Add borrower', role: 'lender' },
+    },
+    {
+      path: '/borrowers/:id(\\d+)',
+      name: 'borrower-detail',
+      component: BorrowerPage,
+      meta: { title: 'Borrower', role: 'lender' },
+    },
     { path: '/:pathMatch(.*)*', name: 'not-found', component: NotFoundPage, meta: { title: 'Page not found' } },
   ],
   scrollBehavior: (_to, _from, savedPosition) => savedPosition ?? { top: 0 },

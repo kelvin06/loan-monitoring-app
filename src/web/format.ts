@@ -18,6 +18,14 @@ const manila = new Intl.DateTimeFormat('en-US', {
   hourCycle: 'h23',
 })
 
+const calendar = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
+
+/** A `YYYY-MM-DD` date as, for example, "6 Jan 2027". It is a day, not a time: no time zone moves it. */
+export function calendarDate(date: string): string {
+  const part = Object.fromEntries(calendar.formatToParts(Date.parse(date)).map(({ type, value }) => [type, value]))
+  return `${part.day} ${part.month} ${part.year}`
+}
+
 /** For example "6 Jan 2027, 14:05". */
 export function manilaDateTime(seconds: number): string {
   const part = Object.fromEntries(manila.formatToParts(seconds * 1000).map(({ type, value }) => [type, value]))
