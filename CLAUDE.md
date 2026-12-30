@@ -1,4 +1,4 @@
-# Loan app
+# Loan App
 
 ## Stack
 One Cloudflare Worker: Vue 3 + vue-router (`src/web`), Hono API in TypeScript (`src/worker`), D1 (`migrations/`). Vite, Vitest. Local only: never run `wrangler login`, `deploy` or anything with `--remote`.

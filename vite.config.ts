@@ -1,6 +1,10 @@
 import { cloudflare } from '@cloudflare/vite-plugin'
 import vue from '@vitejs/plugin-vue'
-import { defineConfig } from 'vite'
+import { fileURLToPath } from 'node:url'
+import { defineConfig, normalizePath } from 'vite'
+
+// The project's own build output only: a bare '**/dist/**' would also block packages in node_modules.
+const buildOutput = `${normalizePath(fileURLToPath(new URL('./dist', import.meta.url)))}/**`
 
 export default defineConfig({
   plugins: [vue(), cloudflare({ remoteBindings: false })],
@@ -20,6 +24,7 @@ export default defineConfig({
         'wrangler.jsonc',
         'package.json',
         'package-lock.json',
+        buildOutput,
       ],
     },
   },
