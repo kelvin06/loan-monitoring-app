@@ -10,6 +10,7 @@ import type {
   LenderResponse,
   LenderSelfResponse,
   LenderSummary,
+  LenderTotals,
   ResetLenderPasswordResponse,
   SessionUser,
   SignInRequest,
@@ -122,9 +123,21 @@ function isLender(value: unknown): value is LenderSummary {
   )
 }
 
+/** Counts and centavos: whole numbers, never below zero. */
+const isWhole = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0
+
+/** Null is an answer (these loans cannot be calculated); a missing field is not. */
+function isTotals(value: unknown): value is LenderTotals | null {
+  if (value === null) return true
+  const totals = value as Partial<LenderTotals> | undefined
+  return (
+    isWhole(totals?.activeLoans) && isWhole(totals?.principalOutstandingCentavos) && isWhole(totals?.overdueCentavos)
+  )
+}
+
 function isLenderList(body: unknown): body is LenderListResponse {
   const lenders = (body as Partial<LenderListResponse> | null)?.lenders
-  return Array.isArray(lenders) && lenders.every(isLender)
+  return Array.isArray(lenders) && lenders.every((row) => isLender(row) && isTotals((row as { totals?: unknown }).totals))
 }
 
 function isLenderResponse(body: unknown): body is LenderResponse {

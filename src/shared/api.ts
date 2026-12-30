@@ -17,6 +17,7 @@
 //   POST /api/lenders/:id/reactivate        (no body)            -> LenderResponse
 //   POST /api/lenders/:id/reset-password    (no body)            -> ResetLenderPasswordResponse
 // An `:id` that is not an existing lender answers 404 `not_found`.
+// Only the list carries totals; the other answers are a LenderSummary.
 //
 // Lender only (same refusals):
 //   GET  /api/lender/self                                        -> LenderSelfResponse
@@ -72,9 +73,24 @@ export interface LenderSummary {
   borrowerCount: number
 }
 
+/** Worked out on request, as of today in Manila. Money is whole centavos. */
+export interface LenderTotals {
+  /** Loans not cancelled with something still owed. */
+  activeLoans: number
+  /** Unpaid principal of those loans. */
+  principalOutstandingCentavos: number
+  /** Unpaid principal, interest and penalties of Overdue instalments. */
+  overdueCentavos: number
+}
+
+/** A row of the list. `totals` is null when this lender's loans cannot be calculated. */
+export interface LenderListItem extends LenderSummary {
+  totals: LenderTotals | null
+}
+
 /** Ordered by name, ignoring case. */
 export interface LenderListResponse {
-  lenders: LenderSummary[]
+  lenders: LenderListItem[]
 }
 
 export interface LenderResponse {

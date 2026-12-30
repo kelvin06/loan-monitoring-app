@@ -6,6 +6,7 @@
 // The admin functions are the one place that takes a lender id; each checks ctx.role first.
 import type { LenderStatus, LenderSummary, Role } from '../shared/api'
 import type { PasswordHash } from './credentials.mjs'
+import type { EntryType, LoanState } from './engine/replay'
 
 /** Who is asking. Built from the session by the middleware, never from the request. */
 export interface Ctx {
@@ -263,7 +264,7 @@ export async function forgiveAttempt(
   ])
 }
 
-// Lenders, as the admin manages them. Borrowers are counted and never read.
+// Lenders, as the admin manages them. Borrowers are counted and never read; loans give only totals.
 
 function adminOnly(ctx: Ctx): void {
   if (ctx.role !== 'admin') throw new Error('admin only')
@@ -444,6 +445,90 @@ export async function resetLenderPassword(
       .bind(lenderId, password.hash, now, ctx.accountId),
     db.prepare(`DELETE FROM sign_in_throttle WHERE kind = 'account' AND key_hash = ?1`).bind(reset.lockoutKey),
   ])
+}
+
+interface LoanRow {
+  lender_id: number
+  id: number
+  principal_centavos: number
+  instalment_count: number
+  release_date: string
+  penalty_bp: number
+  grace_days: number
+}
+
+interface InstalmentRow {
+  loan_id: number
+  number: number
+  due_date: string
+  principal_centavos: number
+  interest_centavos: number
+}
+
+interface EventRow {
+  loan_id: number
+  id: number
+  seq: number
+  type: EntryType
+  event_date: string
+  cash_centavos: number
+  discount_centavos: number
+  target_event_id: number | null
+}
+
+/**
+ * Every lender's loans as the engine takes them, for the admin's totals: amounts and dates only, no
+ * borrower, name or reason. The three reads are one batch, so they show the same moment.
+ */
+export async function readLoanBooks(db: D1Database, ctx: Ctx): Promise<Map<number, LoanState[]>> {
+  adminOnly(ctx)
+  const [loans, instalments, events] = await db.batch([
+    db.prepare(
+      `SELECT lender_id, id, principal_centavos, instalment_count, release_date, penalty_bp, grace_days FROM loans`,
+    ),
+    db.prepare(`SELECT loan_id, number, due_date, principal_centavos, interest_centavos FROM instalments`),
+    db.prepare(
+      `SELECT loan_id, id, seq, type, event_date, cash_centavos, discount_centavos, target_event_id FROM loan_events`,
+    ),
+  ])
+
+  const books = new Map<number, LoanState[]>()
+  const byLoan = new Map<number, LoanState>()
+  for (const row of loans!.results as LoanRow[]) {
+    const loan: LoanState = {
+      principal: row.principal_centavos,
+      instalmentCount: row.instalment_count,
+      releaseDate: row.release_date,
+      penaltyBp: row.penalty_bp,
+      graceDays: row.grace_days,
+      instalments: [],
+      entries: [],
+    }
+    byLoan.set(row.id, loan)
+    const book = books.get(row.lender_id)
+    if (book) book.push(loan)
+    else books.set(row.lender_id, [loan])
+  }
+  for (const row of instalments!.results as InstalmentRow[]) {
+    byLoan.get(row.loan_id)?.instalments.push({
+      number: row.number,
+      dueDate: row.due_date,
+      principal: row.principal_centavos,
+      interest: row.interest_centavos,
+    })
+  }
+  for (const row of events!.results as EventRow[]) {
+    byLoan.get(row.loan_id)?.entries.push({
+      id: row.id,
+      seq: row.seq,
+      type: row.type,
+      date: row.event_date,
+      cash: row.cash_centavos,
+      discount: row.discount_centavos,
+      targetId: row.target_event_id,
+    })
+  }
+  return books
 }
 
 /** The signed-in lender's own record. */

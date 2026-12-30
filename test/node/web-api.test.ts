@@ -132,6 +132,27 @@ describe('lenders', () => {
   const row = { id: 3, code: 'DEMA23', name: 'Demo', email: 'a@example.com', status: 'active', borrowerCount: 0 }
   const issued = { lender: row, temporaryPassword: 'abcd-efgh-jkmn-pqrs', temporaryPasswordExpiresAt: 1 }
   const values = { name: 'Demo', email: 'a@example.com' }
+  const totals = { activeLoans: 1, principalOutstandingCentavos: 2033300, overdueCentavos: 0 }
+  const listed = { ...row, totals }
+
+  it('accepts a list with totals, or null for a lender that cannot be calculated', async () => {
+    const body = { lenders: [listed, { ...row, id: 4, totals: null }] }
+    answer(200, JSON.stringify(body))
+
+    expect(await getLenders()).toEqual({ ok: true, data: body })
+  })
+
+  it.each([
+    ['no totals field', row],
+    ['totals without a figure', { ...row, totals: { activeLoans: 1, principalOutstandingCentavos: 0 } }],
+    ['a figure as text', { ...row, totals: { ...totals, overdueCentavos: '0' } }],
+    ['a fraction of a centavo', { ...row, totals: { ...totals, overdueCentavos: 0.5 } }],
+    ['a negative figure', { ...row, totals: { ...totals, principalOutstandingCentavos: -1 } }],
+  ])('is an error for a list row with %s', async (_case, broken) => {
+    answer(200, JSON.stringify({ lenders: [listed, broken] }))
+
+    expect(await getLenders()).toEqual({ ok: false, message: UNEXPECTED })
+  })
 
   it.each([
     ['createLender', () => createLender({ ...values, requestKey: 'key-12345' }), '/api/lenders',
@@ -159,7 +180,7 @@ describe('lenders', () => {
   it.each([
     ['a create without its password', () => createLender({ ...values, requestKey: 'k' }), { lender: row, alreadyCreated: false }],
     ['a reset without its password', () => resetLenderPassword(3), { lender: row }],
-    ['a list with a broken row', () => getLenders(), { lenders: [row, { ...row, borrowerCount: undefined }] }],
+    ['a list with a broken row', () => getLenders(), { lenders: [listed, { ...listed, borrowerCount: undefined }] }],
     ['a lender without a reset time', () => getLenderSelf(), { lender: { name: 'Demo', code: 'DEMA23' } }],
   ])('is an error for %s', async (_case, call, body) => {
     answer(200, JSON.stringify(body))

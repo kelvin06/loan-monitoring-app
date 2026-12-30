@@ -188,7 +188,7 @@ For semi-monthly loans the period rate is exactly half the monthly rate. The for
 **Cancel**
 
 - A wrong loan is cancelled with a reason. It can be cancelled only when it has no active payments, so reverse them first.
-- A cancelled loan is final. It accrues nothing and takes no payment.
+- A cancelled loan is final. It owes nothing, accrues nothing and takes no payment.
 - A loan is never deleted.
 
 ## Statuses (P10, T10)
@@ -576,10 +576,10 @@ None of these changes a figure above. Nothing here has been filled in.
 2. Borrower and lender edits (answered 2026-12-29): a lender edits its own borrowers and the Admin edits lenders; changes are logged and nothing is removed. A borrower can change only their own password, and sign out.
 3. Sign-in (answered 2026-12-29): borrowers use lender code, email and password, with a separate login per lender; lenders and the Admin use email and password with the code blank. New accounts get a temporary password. See data-model.md.
 4. Admin totals (answered 2026-12-29): "principal outstanding" is unpaid principal of Active loans; "overdue amount" is unpaid principal, interest and penalties of Overdue instalments.
-5. Semi-monthly: when the first due date is a clamped day (for example 28 Feb with days 15 and 31), is it accepted as "one of the two days"? The due-date rule suggests yes, but the spec does not say so directly.
+5. Clamped first due date (answered 2026-12-30): accepted. With days 15 and 31, a first due date of 28 Feb stands for day 31, and the next is 15 Mar.
 6. Loan amount before the down payment (answered 2026-12-29): at most PHP 10,000,000.00.
 7. Fees (answered 2026-12-29): each fee is above 0.00; a percent fee is 0.01% to 100.00%; all fees together stay below the principal.
-8. Which instalment statuses does a cancelled loan show?
+8. Cancelled loans (answered 2026-12-30): a cancelled loan owes nothing. It gets no penalties, is never overdue, is left out of all admin totals, and its instalments have no status.
 9. Are existing loans to be imported?
 10. Which legal duties apply (disclosure, rate and penalty limits, data privacy)? Unchecked.
 11. App name, branding and borrower-facing wording.
