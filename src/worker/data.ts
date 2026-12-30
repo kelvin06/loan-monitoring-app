@@ -1094,18 +1094,32 @@ export interface LoanRecord {
 }
 
 /** One of the lender's loans, read in one batch so that it is of one moment; null if not the lender's. */
-export async function readLoan(db: D1Database, ctx: Ctx, loanId: number): Promise<LoanRecord | null> {
-  const lenderId = lenderOnly(ctx)
-  const theirs = 'lender_id = ?1 AND loan_id = ?2'
+export function readLoan(db: D1Database, ctx: Ctx, loanId: number): Promise<LoanRecord | null> {
+  return loanRecord(db, [lenderOnly(ctx), loanId])
+}
+
+/**
+ * `ids` is the lender and the loan, and for a borrower's read the borrower too. Every statement is then
+ * held to that borrower's loan, and no reason is read.
+ */
+async function loanRecord(
+  db: D1Database,
+  ids: [lenderId: number, loanId: number, borrowerId?: number],
+): Promise<LoanRecord | null> {
+  const borrower = ids.length === 3
+  const head = borrower ? 'l.lender_id = ?1 AND l.id = ?2 AND l.borrower_id = ?3' : 'l.lender_id = ?1 AND l.id = ?2'
+  const theirs = borrower
+    ? `lender_id = ?1 AND loan_id IN (SELECT id FROM loans WHERE lender_id = ?1 AND id = ?2 AND borrower_id = ?3)`
+    : 'lender_id = ?1 AND loan_id = ?2'
   const [loans, fees, instalments, events] = await db.batch(
     [
       `SELECT ${TERM_COLUMNS}, b.name AS borrowerName, l.instalment_count AS instalmentCount
        FROM loans l JOIN borrowers b ON b.id = l.borrower_id AND b.lender_id = l.lender_id
-       WHERE l.lender_id = ?1 AND l.id = ?2`,
+       WHERE ${head}`,
       `SELECT ${FEE_COLUMNS} FROM loan_fees WHERE ${theirs} ORDER BY position`,
       `SELECT ${INSTALMENT_COLUMNS} FROM instalments WHERE ${theirs} ORDER BY number`,
-      `SELECT ${EVENT_COLUMNS}, reason FROM loan_events WHERE ${theirs} ORDER BY seq`,
-    ].map((sql) => db.prepare(sql).bind(lenderId, loanId)),
+      `SELECT ${EVENT_COLUMNS}${borrower ? '' : ', reason'} FROM loan_events WHERE ${theirs} ORDER BY seq`,
+    ].map((sql) => db.prepare(sql).bind(...ids)),
   )
   const found = loans!.results[0] as (LoanRecord['loan'] & { instalmentCount: number }) | undefined
   if (!found) return null
@@ -1127,8 +1141,51 @@ export async function readLoan(db: D1Database, ctx: Ctx, loanId: number): Promis
     loan,
     fees: fees!.results as LoanFee[],
     state: assembled.get(loan.id)!.state,
-    reasons: new Map((events!.results as { id: number; reason: string | null }[]).map((e) => [e.id, e.reason])),
+    reasons: new Map(
+      borrower ? [] : (events!.results as { id: number; reason: string | null }[]).map((e) => [e.id, e.reason]),
+    ),
   }
+}
+
+// A borrower's own loans, to read only. Every statement is scoped by ctx.lenderId and ctx.borrowerId.
+
+function borrowerOnly(ctx: Ctx): [lenderId: number, borrowerId: number] {
+  if (ctx.role !== 'borrower' || ctx.lenderId === null || ctx.borrowerId === null) throw new Error('borrower only')
+  return [ctx.lenderId, ctx.borrowerId]
+}
+
+export interface OwnLoan {
+  id: number
+  releaseDate: string
+  principalCentavos: number
+  state: LoanState
+}
+
+/** Every loan of the signed-in borrower, latest release first. Three reads in one batch. */
+export async function readOwnLoans(db: D1Database, ctx: Ctx): Promise<OwnLoan[]> {
+  const ids = borrowerOnly(ctx)
+  const own = 'lender_id = ?1 AND borrower_id = ?2'
+  const theirLoans = `lender_id = ?1 AND loan_id IN (SELECT id FROM loans WHERE ${own})`
+  const [loans, instalments, events] = await db.batch(
+    [
+      `SELECT ${LOAN_COLUMNS} FROM loans WHERE ${own} ORDER BY release_date DESC, id DESC`,
+      `SELECT ${INSTALMENT_COLUMNS} FROM instalments WHERE ${theirLoans}`,
+      `SELECT ${EVENT_COLUMNS} FROM loan_events WHERE ${theirLoans}`,
+    ].map((sql) => db.prepare(sql).bind(...ids)),
+  )
+  const loaded = assembleLoans<LoanRow>({ loans: loans!, instalments: instalments!, events: events! })
+  return [...loaded.values()].map(({ row, state }) => ({
+    id: row.id,
+    releaseDate: row.release_date,
+    principalCentavos: row.principal_centavos,
+    state,
+  }))
+}
+
+/** One of the signed-in borrower's loans; null for any other, as for a missing one. */
+export function readOwnLoan(db: D1Database, ctx: Ctx, loanId: number): Promise<LoanRecord | null> {
+  const [lenderId, borrowerId] = borrowerOnly(ctx)
+  return loanRecord(db, [lenderId, loanId, borrowerId])
 }
 
 /** What an entry was made from. */

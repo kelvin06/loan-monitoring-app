@@ -512,6 +512,48 @@ export interface LoanLedgerResponse {
   canCancel: boolean
 }
 
+// A borrower's own loans (GET /api/my/loans and /api/my/loans/:id), borrower only and read only. Of
+// people, only the borrower's and the lender's names are given; no reason, key or author ever is.
+
+export interface MyLoanListItem {
+  id: number
+  releaseDate: string
+  principalCentavos: number
+  /** As in LoanListItem. */
+  figures: LoanListItem['figures']
+}
+
+/** Every loan of the borrower, cancelled ones included, latest release first. Not paged. */
+export interface MyLoanListResponse {
+  asOf: string
+  lenderName: string
+  borrowerName: string
+  loans: MyLoanListItem[]
+}
+
+export interface MyPayment {
+  date: string
+  cashCentavos: number
+  undone: boolean
+  /** Where it went. null for an undone payment, and when the loan cannot be calculated. */
+  allocation: LedgerShare[] | null
+}
+
+/** A loan of another borrower, of any lender, answers 404 `not_found` like a missing one. */
+export interface MyLoanLedgerResponse {
+  asOf: string
+  lenderName: string
+  borrowerName: string
+  loan: Omit<LoanLedgerResponse['loan'], 'borrower'>
+  /** null when the loan cannot be calculated: show the terms and schedule with "figures unavailable". */
+  figures: LoanLedgerResponse['figures']
+  instalments: LedgerInstalment[]
+  /** Payments only, in the order they were entered. */
+  payments: MyPayment[]
+  /** null unless the loan is cancelled. */
+  cancelDate: string | null
+}
+
 export interface CancelLoanRequest {
   /** 1 to 500 code points after trimming, something visible; line breaks allowed (shared/loans.ts). */
   reason: string

@@ -724,6 +724,9 @@ describe('every route, as every caller', () => {
   // Only the lender who owns the borrower; to the other lender it does not exist.
   const ownerOnly = { ...all(403), signedOut: 401, lender: 200, otherLender: 404 }
   const bothLenders = { ...all(403), signedOut: 401, lender: 200, otherLender: 200 }
+  // A borrower's own: the other borrower has their own list, and none of the first one's loans.
+  const anyBorrower = { ...all(403), signedOut: 401, borrower: 200, otherBorrower: 200 }
+  const ownLoan = { ...all(403), signedOut: 401, borrower: 200, otherBorrower: 404 }
   const person = { name: 'Route Person', email: 'route@example.com', mobile: '09001234567', address: '' }
   const money = { date: '2026-01-15', amountCentavos: 100 }
   const loanTerms = {
@@ -788,6 +791,9 @@ describe('every route, as every caller', () => {
       expect: ownerOnly,
     },
     'GET /api/lender/due': { expect: bothLenders },
+    // ':id' here is a loan of the caller called `borrower`.
+    'GET /api/my/loans': { expect: anyBorrower },
+    'GET /api/my/loans/:id': { expect: ownLoan },
   }
 
   // Hono registers middleware, the 405 answers and app.all() alike as ALL, so those are counted one by
@@ -824,6 +830,8 @@ describe('every route, as every caller', () => {
     'ALL /api/loans/:id/entries/:entryId/reverse/preview', // 405
     'ALL /api/loans/:id/entries/:entryId/reverse', // 405
     'ALL /api/lender/due', // 405
+    'ALL /api/my/loans', // 405
+    'ALL /api/my/loans/:id', // 405
   ]
 
   const unlisted = (routes: { method: string; path: string }[]) => {
@@ -867,7 +875,13 @@ describe('every route, as every caller', () => {
     const target = await scalar('SELECT max(id) FROM borrowers')
     await insert('accounts', accountRow('borrower', 'target@example.com', l1.id, target)).run()
     const loan = await makeLoan(l1, { borrowerId: target })
-    const id = path.startsWith('/api/borrowers/') ? target : path.startsWith('/api/loans/') ? loan : third.id
+    const id = path.startsWith('/api/borrowers/')
+      ? target
+      : path.startsWith('/api/loans/')
+        ? loan
+        : path.startsWith('/api/my/')
+          ? await makeLoan(l1)
+          : third.id
     // Dated on the release date, so that a payment can still be dated that day.
     const entry = path.includes(':entryId') ? await makeEvent(l1, loan, { date: '2026-01-15' }) : 0
     const url = path.replace(':id', String(id)).replace(':entryId', String(entry))

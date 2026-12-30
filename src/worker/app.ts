@@ -7,6 +7,7 @@ import { borrowers } from './routes/borrowers'
 import { health } from './routes/health'
 import { lender, lenders } from './routes/lenders'
 import { borrowerLoans, loans } from './routes/loans'
+import { my } from './routes/my'
 import { settings } from './routes/settings'
 
 const clock = () => Math.floor(Date.now() / 1000)
@@ -52,6 +53,7 @@ export function createApp({ now = clock }: { now?: () => number } = {}) {
   app.route('/api/settings', settings)
   app.route('/api/borrowers', borrowerLoans)
   app.route('/api/loans', loans)
+  app.route('/api/my', my)
 
   return app
 }

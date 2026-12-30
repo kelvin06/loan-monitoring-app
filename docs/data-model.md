@@ -159,7 +159,7 @@ Every `/api/borrowers` route is lender only, on that lender's own borrowers; ano
 - **Edit:** saving what is already there writes nothing. `borrower.update` records `{"fields": [...]}`, the names of the changed fields, and no values except the old and new email when the email changed. A new email (more than letter case) ends that borrower's sessions.
 - **Reset:** ends that borrower's sessions, clears its login's lockout counter (not the source counter) and is recorded as `password.reset` on the account.
 
-**Borrower responses** contain only: the lender's name, own name and contact details, own loans, fees, down payment, schedule, derived figures, entries (type, date, cash, discount, reversed mark) and cancel date. They never contain `reason`, `request_key`, `created_by` or other people's details.
+**Borrower responses** contain only: the lender's name, own name, own loans, fees, down payment, schedule, derived figures, payments (date, cash, undone mark, and where an active one went) and cancel date. Of people's details, only those two names are given: no lender code, email, mobile or address. They never contain `reason`, `request_key`, `created_by` or other people's details.
 
 **While a lender is suspended** its borrowers can sign in, view, change their own password and sign out. Penalties keep computing because they are derived. Borrowers cannot get a password reset until reactivation.
 
@@ -206,6 +206,16 @@ Lender only, on that lender's own loans, with the same 403, 401 and 404 answers 
 ### Lender's due list, as built
 
 `GET /api/lender/due` lists every instalment that is due today or overdue (grace days count as overdue) as of today in Manila, with what is unpaid including penalty and the loan's principal and release date, oldest due date first, and both totals. Paid instalments and cancelled loans are left out. A loan that cannot be calculated is named in `uncalculated` so that the screen can say so. It reads and replays every loan of the lender on each request (four queries, however many loans); not measured on a Worker.
+
+### Borrower views, as built
+
+`GET /api/my/loans` and `GET /api/my/loans/:id` are borrower only (another role gets 403 `forbidden`), on the signed-in borrower's own loans, scoped in SQL by `ctx.lenderId` and `ctx.borrowerId`. Another borrower's loan id, of the same or another lender, answers the same 404 as a missing one. Every other method answers 405. The contract is in `src/shared/api.ts`.
+
+- **Figures** are worked out by the code that makes the lender's list and ledger, as of today in Manila. The response is then built field by field (`src/worker/myLoans.ts`), so a field added for the lender does not reach a borrower by itself. Reasons are not read from the database.
+- **List:** every loan, cancelled ones included, latest release first, not paged. Three reads in one batch, however many loans.
+- **Ledger:** terms, fees, schedule, figures, payments in the order entered and the cancel date. Reversal and cancel entries are not listed; an undone payment is marked and has no split.
+- **A loan that cannot be calculated** has `figures: null`; the other loans are not affected.
+- **A suspended lender's** borrowers read as before, with penalties still computing.
 
 ## Sign-in and passwords
 

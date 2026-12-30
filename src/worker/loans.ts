@@ -298,6 +298,15 @@ function nextDue(replay: LoanReplay): NextDue | null {
   return row ? { number: row.number, dueDate: row.dueDate, amountCentavos: row.unpaid } : null
 }
 
+/** The figures of a loan in a list, the same for the lender's and the borrower's. */
+export const listFigures = (replay: LoanReplay | null): LoanListItem['figures'] =>
+  replay && {
+    status: replay.status,
+    totalOwedCentavos: replay.totalOwed,
+    overdueCentavos: replay.overdue,
+    nextDue: nextDue(replay),
+  }
+
 export async function listLoans(
   db: D1Database,
   ctx: Ctx,
@@ -320,18 +329,9 @@ export async function listLoans(
   // Without a filter only the page is calculated; with one, every match has to be.
   const wanted = status ? heads : heads.slice(start, start + PAGE_SIZE)
   const states = await readLoanStates(db, ctx, wanted.map((head) => head.id))
-  const items = wanted.map((head): LoanListItem => {
-    const replay = replayed(head.id, states.get(head.id)!, today)
-    return {
-      ...head,
-      figures: replay && {
-        status: replay.status,
-        totalOwedCentavos: replay.totalOwed,
-        overdueCentavos: replay.overdue,
-        nextDue: nextDue(replay),
-      },
-    }
-  })
+  const items = wanted.map(
+    (head): LoanListItem => ({ ...head, figures: listFigures(replayed(head.id, states.get(head.id)!, today)) }),
+  )
   const matching = status ? items.filter((item) => item.figures?.status === status) : items
   return done({
     asOf: today,
@@ -368,7 +368,8 @@ function ledgerEntries({ state, reasons }: LoanRecord, replay: LoanReplay | null
   })
 }
 
-function ledger(record: LoanRecord, today: string): LoanLedgerResponse {
+/** The lender's ledger. The borrower's takes what it may show from this, so their figures cannot differ. */
+export function ledger(record: LoanRecord, today: string): LoanLedgerResponse {
   const { loan, fees, state } = record
   const { id, borrowerId, borrowerName, dueDay1, dueDay2, ...terms } = loan
   const replay = replayed(id, state, today)
