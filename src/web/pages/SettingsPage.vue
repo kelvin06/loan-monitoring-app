@@ -1,6 +1,6 @@
 <!-- The lender's loan defaults: view and save. Nothing is filled in before the first save. -->
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { LenderSettings } from '../../shared/api'
 import { getSettings, saveSettings } from '../api'
@@ -10,7 +10,15 @@ import FormField from '../components/FormField.vue'
 import { askBeforeLeaving, keepPageWhile } from '../leaveGuard'
 import { lostSession } from '../lostSession'
 import { showToast } from '../session'
-import { checkSettings, formFrom, settingsFailure, typed, type SettingsErrors, type SettingsForm } from '../settingsForm'
+import {
+  checkSettings,
+  feeErrorsAfter,
+  formFrom,
+  settingsFailure,
+  typed,
+  type SettingsErrors,
+  type SettingsForm,
+} from '../settingsForm'
 
 const router = useRouter()
 const heading = useTemplateRef<HTMLElement>('heading')
@@ -73,9 +81,18 @@ async function focusProblem() {
   found.find(Boolean)?.focus()
 }
 
-function clearFeeErrors() {
-  errors.value = { ...errors.value, fees: {}, list: undefined }
-}
+// Adding or removing a fee row leaves the errors of the other rows standing. Typing does not replace
+// the list, so this does not run for it.
+watch(
+  () => form.value?.fees,
+  (now, before) => {
+    if (!now || !before) return
+    const fees = feeErrorsAfter(errors.value.fees, before, now)
+    // An error about the list as a whole may be settled by a removal, not by an added row.
+    const list = now.length < before.length ? undefined : errors.value.list
+    errors.value = { ...errors.value, fees, list }
+  },
+)
 
 async function submit() {
   if (saving.value || !form.value) return
@@ -187,7 +204,7 @@ async function submit() {
 
       <fieldset class="formset">
         <legend>Fees</legend>
-        <FeeRows v-model:rows="form.fees" :errors="errors" :saving="saving" @changed="clearFeeErrors" />
+        <FeeRows v-model:rows="form.fees" :errors="errors" :saving="saving" />
       </fieldset>
 
       <div class="form-actions">

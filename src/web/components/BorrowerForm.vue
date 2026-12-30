@@ -7,14 +7,14 @@ import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { Borrower, CreateBorrowerResponse } from '../../shared/api'
 import { createBorrower, updateBorrower, type ApiFailure } from '../api'
-import { borrowerErrors, borrowerFailure, type BorrowerFields, type Errors } from '../forms'
+import { borrowerChanged, borrowerErrors, borrowerFailure, type BorrowerFields, type Errors } from '../forms'
 import { lostSession } from '../lostSession'
 import FormField from './FormField.vue'
 
 const props = defineProps<{ borrower?: Borrower }>()
 /** True while a request is on its way. */
 const busy = defineModel<boolean>('busy', { default: false })
-/** True while an edit differs from what is stored, so that closing it can ask first. */
+/** True while the fields hold something that is not saved, so that leaving them can ask first. */
 const changed = defineModel<boolean>('changed', { default: false })
 const emit = defineEmits<{
   cancel: []
@@ -45,18 +45,17 @@ const emailChanges = computed(() => {
 })
 
 watch(
-  () => {
-    const stored = props.borrower
-    return (
-      !!stored &&
-      (form.name.trim() !== stored.name ||
-        form.email.trim() !== stored.email ||
-        form.mobile.trim() !== stored.mobile ||
-        form.address.trim() !== (stored.address ?? ''))
-    )
-  },
+  () => borrowerChanged(form, props.borrower),
   (now) => (changed.value = now),
 )
+
+// A field's error goes once its value is changed.
+for (const field of ['name', 'email', 'mobile', 'address'] as const) {
+  watch(
+    () => form[field],
+    () => delete errors.value[field],
+  )
+}
 
 async function focusProblem() {
   await nextTick()

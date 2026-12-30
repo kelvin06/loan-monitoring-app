@@ -42,6 +42,14 @@ watch(
   (now) => (changed.value = now),
 )
 
+// A field's error goes once its value is changed.
+for (const field of ['name', 'email'] as const) {
+  watch(
+    () => form[field],
+    () => delete errors.value[field],
+  )
+}
+
 async function focusProblem() {
   await nextTick()
   const root = formElement.value

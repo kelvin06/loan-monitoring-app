@@ -7,6 +7,7 @@ import { GRACE_DAYS_MAX, PENALTY_BP_MAX, RATE_BP_MAX } from '../shared/settings'
 import type { ApiFailure } from './api'
 import {
   checkFees,
+  feeErrorsAfter,
   feeFailure,
   feeRowsFrom,
   feesFrom,
@@ -226,7 +227,7 @@ const STALE: Record<LoanField, LoanField[]> = {
  */
 export function withoutStale(errors: LoanErrors, before: LoanForm, after: LoanForm): LoanErrors {
   const now = checkLoan(after).errors
-  const left: LoanErrors = { ...errors, fees: {} }
+  const left: LoanErrors = { ...errors, fees: feeErrorsAfter(errors.fees, before.fees, after.fees) }
   for (const field of Object.keys(STALE) as LoanField[]) {
     if (before[field] === after[field]) continue
     for (const stale of STALE[field]) {
@@ -243,16 +244,6 @@ export function withoutStale(errors: LoanErrors, before: LoanForm, after: LoanFo
   const revalued = (fee: FeeRow) => {
     const old = was.get(fee.key)
     return !!old && (old.value !== fee.value || old.kind !== fee.kind)
-  }
-  for (const fee of after.fees) {
-    const error = errors.fees[fee.key]
-    if (!error) continue
-    const old = was.get(fee.key)
-    // A duplicate name is between two rows, so another row's edit or removal may settle it.
-    const settled = (renamed || removed) && error.name !== now.fees[fee.key]?.name
-    const name = old?.name !== fee.name || settled ? undefined : error.name
-    const value = revalued(fee) ? undefined : error.value
-    if (name || value) left.fees[fee.key] = { name, value }
   }
 
   // The fees are measured against the principal.

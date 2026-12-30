@@ -12,7 +12,7 @@ import DiscardDialog from '../components/DiscardDialog.vue'
 import FeeRows from '../components/FeeRows.vue'
 import FormField from '../components/FormField.vue'
 import ScheduleTable from '../components/ScheduleTable.vue'
-import { calendarDate, pesos } from '../format'
+import { calendarDate, documentTitle, pesos } from '../format'
 import { askBeforeLeaving, keepPageWhile } from '../leaveGuard'
 import {
   checkLoan,
@@ -90,6 +90,7 @@ async function load() {
   loading.value = false
   if (person && !person.ok && person.code === 'not_found') {
     borrowerMissing.value = true
+    document.title = documentTitle('Borrower not found')
     loadError.value = ''
     return
   }
@@ -216,12 +217,15 @@ async function save() {
 <template>
   <div class="head-title">
     <p class="crumb">
-      <RouterLink v-if="fixedId" :to="listTarget">{{ borrower?.name ?? 'Borrower' }}</RouterLink>
+      <RouterLink v-if="borrowerMissing" :to="{ name: 'borrowers' }">Borrowers</RouterLink>
+      <RouterLink v-else-if="fixedId" :to="listTarget">{{ borrower?.name ?? 'Borrower' }}</RouterLink>
       <RouterLink v-else :to="listTarget">Loans</RouterLink>
     </p>
-    <h1 ref="heading" tabindex="-1">{{ review ? 'Review loan' : 'New loan' }}</h1>
+    <h1 ref="heading" tabindex="-1">
+      {{ borrowerMissing ? 'Borrower not found' : review ? 'Review loan' : 'New loan' }}
+    </h1>
     <p v-if="review" class="muted sub">For {{ borrower?.name }}. Not saved yet.</p>
-    <p v-else class="muted sub">You check the full schedule before saving.</p>
+    <p v-else-if="!borrowerMissing" class="muted sub">You check the full schedule before saving.</p>
   </div>
 
   <div v-if="borrowerMissing" class="panel empty narrow">

@@ -6,6 +6,7 @@ import type { ApiFailure } from '../../src/web/api'
 import { borrowerSearch, forgetBorrowerSearch, lastPage, listSummary, loanBadges, owed } from '../../src/web/borrowerList'
 import { calendarDate, manilaDateTime, pesos } from '../../src/web/format'
 import {
+  borrowerChanged,
   borrowerErrors,
   borrowerFailure,
   changeErrors,
@@ -276,6 +277,25 @@ describe('borrowerErrors', () => {
   it.each(['a'.repeat(201), 'one\ttwo', 'one\u2028two'])('refuses an address of "%s"', (address) =>
     expect(borrowerErrors({ ...good, address }).address).toBeDefined(),
   )
+})
+
+describe('borrowerChanged', () => {
+  const stored = { name: 'Ana Sample', email: 'ana@example.com', mobile: '0900 000 0000', address: null }
+  const same = { ...stored, address: '' }
+
+  it('counts anything typed when adding, spaces aside', () => {
+    const empty = { name: '', email: '', mobile: '', address: '' }
+    expect(borrowerChanged({ ...empty, name: '  ' })).toBe(false)
+    for (const field of ['name', 'email', 'mobile', 'address']) {
+      expect(borrowerChanged({ ...empty, [field]: '1' })).toBe(true)
+    }
+  })
+
+  it('counts a difference from the stored borrower when editing', () => {
+    expect(borrowerChanged({ ...same, name: 'Ana Sample ' }, stored)).toBe(false)
+    expect(borrowerChanged({ ...same, address: '1 Street' }, stored)).toBe(true)
+    expect(borrowerChanged({ ...same, email: 'Ana@example.com' }, stored)).toBe(true)
+  })
 })
 
 describe('borrowerFailure', () => {

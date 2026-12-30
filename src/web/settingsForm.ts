@@ -162,6 +162,29 @@ export function checkFees(rows: FeeRow[]): { list?: string; fees: FeeErrors } {
   return { list: rows.length > FEES_MAX ? MESSAGES.list : undefined, fees }
 }
 
+/**
+ * The fee row errors still worth showing once the rows have gone from `before` to `after`. A row's own
+ * error goes when its field is edited. A name error also goes when another row's new name, or its
+ * removal, settles it.
+ */
+export function feeErrorsAfter(errors: FeeErrors, before: FeeRow[], after: FeeRow[]): FeeErrors {
+  const now = checkFees(after).fees
+  const was = new Map(before.map((fee) => [fee.key, fee]))
+  const removed = before.some((fee) => !after.some((row) => row.key === fee.key))
+  const renamed = after.some((fee) => was.has(fee.key) && was.get(fee.key)!.name !== fee.name)
+  const left: FeeErrors = {}
+  for (const fee of after) {
+    const error = errors[fee.key]
+    const old = was.get(fee.key)
+    if (!error || !old) continue
+    const settled = (renamed || removed) && error.name !== now[fee.key]?.name
+    const name = old.name !== fee.name || settled ? undefined : error.name
+    const value = old.value !== fee.value || old.kind !== fee.kind ? undefined : error.value
+    if (name || value) left[fee.key] = { name, value }
+  }
+  return left
+}
+
 /** What is sent for rows that have passed `checkFees`. A fee carries the value of its kind only. */
 export function feesFrom(rows: FeeRow[]): SettingFee[] {
   return rows.map((fee): SettingFee => {
