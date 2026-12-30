@@ -1,12 +1,13 @@
-<!-- One borrower: their loans (to read only), their contact details, edit and password reset. -->
+<!-- One borrower: their loans, a new loan for them, their contact details, edit and password reset. -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { Borrower, BorrowerDetailResponse, ResetBorrowerPasswordResponse } from '../../shared/api'
 import { getBorrower } from '../api'
-import { loanBadges, owed } from '../borrowerList'
+import { owed } from '../borrowerList'
 import BorrowerEditDialog from '../components/BorrowerEditDialog.vue'
 import BorrowerResetDialog from '../components/BorrowerResetDialog.vue'
+import LoanBadges from '../components/LoanBadges.vue'
 import TemporaryPasswordDialog from '../components/TemporaryPasswordDialog.vue'
 import { calendarDate, pesos } from '../format'
 import { keepPageWhile } from '../leaveGuard'
@@ -110,6 +111,7 @@ keepPageWhile(() => saving.value || dialog.value?.kind === 'password')
     <div v-if="detail" class="row-actions">
       <button type="button" class="btn" @click="open({ kind: 'edit' }, $event)">Edit</button>
       <button type="button" class="btn" @click="open({ kind: 'reset' }, $event)">Reset password</button>
+      <RouterLink class="btn primary" :to="{ name: 'borrower-loan-new', params: { id } }">New loan</RouterLink>
     </div>
   </div>
 
@@ -144,7 +146,8 @@ keepPageWhile(() => saving.value || dialog.value?.kind === 'password')
 
       <div v-if="!detail.loans.length" class="panel empty">
         <h2>No loans yet</h2>
-        <p>Creating a loan is not built yet. It comes in a later version.</p>
+        <p>Create a loan for {{ detail.borrower.name }}. You see the full schedule before you save it.</p>
+        <RouterLink class="btn" :to="{ name: 'borrower-loan-new', params: { id } }">Create a loan</RouterLink>
       </div>
       <template v-else>
         <div class="panel loans-wide">
@@ -161,18 +164,16 @@ keepPageWhile(() => saving.value || dialog.value?.kind === 'password')
             </thead>
             <tbody>
               <tr v-for="loan in detail.loans" :key="loan.id">
-                <th scope="row" class="nowrap">{{ calendarDate(loan.releaseDate) }}</th>
+                <th scope="row" class="nowrap">
+                  <RouterLink class="name-link" :to="{ name: 'loan-ledger', params: { id: loan.id } }">
+                    <span class="sr">Loan released </span>{{ calendarDate(loan.releaseDate) }}
+                  </RouterLink>
+                </th>
                 <td class="r num nowrap">{{ pesos(loan.principalCentavos) }}</td>
                 <template v-if="loan.figures">
                   <td class="r num nowrap">{{ pesos(loan.figures.totalOwedCentavos) }}</td>
                   <td class="r num nowrap">{{ pesos(loan.figures.overdueCentavos) }}</td>
-                  <td>
-                    <span class="badges">
-                      <span v-for="badge in loanBadges(loan.figures)" :key="badge.text" class="badge" :class="badge.style">
-                        {{ badge.text }}
-                      </span>
-                    </span>
-                  </td>
+                  <td><LoanBadges :figures="loan.figures" /></td>
                 </template>
                 <td v-else colspan="3"><span class="unavailable">Total owed, overdue and status unavailable</span></td>
               </tr>
@@ -182,12 +183,12 @@ keepPageWhile(() => saving.value || dialog.value?.kind === 'password')
         <ul class="panel rows loans-narrow" :aria-label="`Loans of ${detail.borrower.name}, latest release first`">
           <li v-for="loan in detail.loans" :key="loan.id">
             <div class="row-top">
-              <h3>Released {{ calendarDate(loan.releaseDate) }}</h3>
-              <span class="badges">
-                <span v-for="badge in loanBadges(loan.figures)" :key="badge.text" class="badge" :class="badge.style">
-                  {{ badge.text }}
-                </span>
-              </span>
+              <h3>
+                <RouterLink class="name-link" :to="{ name: 'loan-ledger', params: { id: loan.id } }">
+                  Released {{ calendarDate(loan.releaseDate) }}
+                </RouterLink>
+              </h3>
+              <LoanBadges :figures="loan.figures" />
             </div>
             <dl class="kv">
               <dt>Principal</dt>
@@ -206,7 +207,7 @@ keepPageWhile(() => saving.value || dialog.value?.kind === 'password')
           </li>
         </ul>
         <div class="table-notes small muted">
-          <p>As of today in Manila. Total owed includes interest not yet due and penalties.</p>
+          <p>As of {{ calendarDate(detail.asOf) }} in Manila. Total owed includes interest not yet due and penalties.</p>
           <p v-if="anyUnavailable">Unavailable means a loan could not be calculated. It does not mean zero.</p>
         </div>
       </template>

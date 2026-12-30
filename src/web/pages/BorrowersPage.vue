@@ -6,6 +6,7 @@ import type { BorrowerListResponse } from '../../shared/api'
 import { searchBorrowers } from '../api'
 import { borrowerSearch, lastPage, listSummary, owed } from '../borrowerList'
 import { SEARCH_MAX } from '../forms'
+import { calendarDate } from '../format'
 import { lostSession } from '../lostSession'
 import { session } from '../session'
 
@@ -231,7 +232,10 @@ onMounted(load)
       </nav>
 
       <div class="table-notes small muted">
-        <p>Total owed is on active loans as of today in Manila, with interest not yet due and penalties included.</p>
+        <p>
+          Total owed is on active loans as of {{ calendarDate(list.asOf) }} in Manila, with interest not yet due and
+          penalties included.
+        </p>
         <p v-if="anyUnavailable">
           Unavailable means one of that borrower's loans could not be calculated. It does not mean zero.
         </p>

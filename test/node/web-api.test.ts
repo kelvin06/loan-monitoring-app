@@ -143,7 +143,7 @@ describe('lenders', () => {
   const listed = { ...row, totals }
 
   it('accepts a list with totals, or null for a lender that cannot be calculated', async () => {
-    const body = { lenders: [listed, { ...row, id: 4, totals: null }] }
+    const body = { asOf: '2026-12-30', lenders: [listed, { ...row, id: 4, totals: null }] }
     answer(200, JSON.stringify(body))
 
     expect(await getLenders()).toEqual({ ok: true, data: body })
@@ -156,7 +156,7 @@ describe('lenders', () => {
     ['a fraction of a centavo', { ...row, totals: { ...totals, overdueCentavos: 0.5 } }],
     ['a negative figure', { ...row, totals: { ...totals, principalOutstandingCentavos: -1 } }],
   ])('is an error for a list row with %s', async (_case, broken) => {
-    answer(200, JSON.stringify({ lenders: [listed, broken] }))
+    answer(200, JSON.stringify({ asOf: '2026-12-30', lenders: [listed, broken] }))
 
     expect(await getLenders()).toEqual({ ok: false, message: UNEXPECTED })
   })
@@ -187,7 +187,8 @@ describe('lenders', () => {
   it.each([
     ['a create without its password', () => createLender({ ...values, requestKey: 'k' }), { lender: row, alreadyCreated: false }],
     ['a reset without its password', () => resetLenderPassword(3), { lender: row }],
-    ['a list with a broken row', () => getLenders(), { lenders: [listed, { ...listed, borrowerCount: undefined }] }],
+    ['a list with a broken row', () => getLenders(), { asOf: '2026-12-30', lenders: [listed, { ...listed, borrowerCount: undefined }] }],
+    ['a list without its day', () => getLenders(), { lenders: [listed] }],
     ['a lender without a reset time', () => getLenderSelf(), { lender: { name: 'Demo', code: 'DEMA23' } }],
   ])('is an error for %s', async (_case, call, body) => {
     answer(200, JSON.stringify(body))
@@ -199,14 +200,14 @@ describe('lenders', () => {
 describe('borrowers', () => {
   const borrower = { id: 7, name: 'Ana', email: 'ana@example.com', mobile: '0900 000 0000', address: null }
   const row = { id: 7, name: 'Ana', email: 'ana@example.com', mobile: '0900 000 0000', loanCount: 2, totalOwedCentavos: 100 }
-  const list = { borrowers: [row, { ...row, id: 8, totalOwedCentavos: null }], total: 2, page: 1, pageSize: 50 }
+  const list = { asOf: '2026-12-30', borrowers: [row, { ...row, id: 8, totalOwedCentavos: null }], total: 2, page: 1, pageSize: 50 }
   const loan = {
     id: 1,
     releaseDate: '2026-01-10',
     principalCentavos: 500000,
     figures: { status: 'active', totalOwedCentavos: 100, overdueCentavos: 0 },
   }
-  const detail = { borrower, totalOwedCentavos: null, loans: [loan, { ...loan, id: 2, figures: null }] }
+  const detail = { asOf: '2026-12-30', borrower, totalOwedCentavos: null, loans: [loan, { ...loan, id: 2, figures: null }] }
   const issued = { borrower, temporaryPassword: 'abcd-efgh-jkmn-pqrs', temporaryPasswordExpiresAt: 1 }
   const values = { name: 'Ana', email: 'ana@example.com', mobile: '0900 000 0000', address: '' }
 
@@ -238,6 +239,8 @@ describe('borrowers', () => {
   it.each([
     ['a list row without its total', () => searchBorrowers({}), { ...list, borrowers: [{ ...row, totalOwedCentavos: undefined }] }],
     ['a list without its count', () => searchBorrowers({}), { ...list, total: undefined }],
+    ['a list without its day', () => searchBorrowers({}), { ...list, asOf: undefined }],
+    ['a borrower without the day of its figures', () => getBorrower(7), { ...detail, asOf: undefined }],
     ['a page size of zero', () => searchBorrowers({}), { ...list, pageSize: 0 }],
     ['a loan of an unknown status', () => getBorrower(7), { ...detail, loans: [{ ...loan, figures: { ...loan.figures, status: 'lost' } }] }],
     ['a loan without figures', () => getBorrower(7), { ...detail, loans: [{ ...loan, figures: undefined }] }],

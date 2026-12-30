@@ -31,3 +31,9 @@ export function manilaDateTime(seconds: number): string {
   const part = Object.fromEntries(manila.formatToParts(seconds * 1000).map(({ type, value }) => [type, value]))
   return `${part.day} ${part.month} ${part.year}, ${part.hour}:${part.minute}`
 }
+
+/** Whole basis points as a percent: 250 is "2.50%". The digits are split as text. */
+export function percent(basisPoints: number): string {
+  const digits = String(basisPoints).padStart(3, '0')
+  return `${digits.slice(0, -2)}.${digits.slice(-2)}%`
+}
