@@ -1,7 +1,7 @@
 <!-- One borrower: their loans (to read only), their contact details, edit and password reset. -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import type { Borrower, BorrowerDetailResponse, ResetBorrowerPasswordResponse } from '../../shared/api'
 import { getBorrower } from '../api'
 import { loanBadges, owed } from '../borrowerList'
@@ -9,6 +9,7 @@ import BorrowerEditDialog from '../components/BorrowerEditDialog.vue'
 import BorrowerResetDialog from '../components/BorrowerResetDialog.vue'
 import TemporaryPasswordDialog from '../components/TemporaryPasswordDialog.vue'
 import { calendarDate, pesos } from '../format'
+import { keepPageWhile } from '../leaveGuard'
 import { lostSession } from '../lostSession'
 import { session, showToast } from '../session'
 
@@ -25,6 +26,8 @@ const loading = ref(false)
 const loadError = ref('')
 const notFound = ref(false)
 const dialog = ref<Dialog | null>(null)
+/** An edit or a reset is on its way. */
+const saving = ref(false)
 let opener: HTMLElement | null = null
 let latest = 0
 
@@ -50,6 +53,8 @@ async function load(quiet = false) {
   if (result.code === 'not_found') {
     notFound.value = true
     detail.value = null
+    // A retry that ends here has ended: there is no error left to show.
+    loadError.value = ''
   } else if (!(await lostSession(result, router)) && !detail.value) loadError.value = result.message
 }
 
@@ -93,8 +98,7 @@ function issued(response: ResetBorrowerPasswordResponse) {
   store(response.borrower)
 }
 
-// Back or Forward would take the page away with a password that cannot be shown again.
-onBeforeRouteLeave(() => dialog.value?.kind !== 'password' || !session.user)
+keepPageWhile(() => saving.value || dialog.value?.kind === 'password')
 </script>
 
 <template>
@@ -225,6 +229,7 @@ onBeforeRouteLeave(() => dialog.value?.kind !== 'password' || !session.user)
 
   <BorrowerEditDialog
     v-if="dialog?.kind === 'edit' && detail"
+    v-model:busy="saving"
     :borrower="detail.borrower"
     @close="close"
     @unsure="load(true)"
@@ -232,6 +237,7 @@ onBeforeRouteLeave(() => dialog.value?.kind !== 'password' || !session.user)
   />
   <BorrowerResetDialog
     v-else-if="dialog?.kind === 'reset' && detail"
+    v-model:busy="saving"
     :borrower="detail.borrower"
     @close="close"
     @reset="issued"

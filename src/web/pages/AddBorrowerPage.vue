@@ -1,12 +1,13 @@
 <!-- Adds a borrower, shows their temporary password once, then goes to their page. -->
 <script setup lang="ts">
 import { ref } from 'vue'
-import { onBeforeRouteLeave, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import type { Borrower, ResetBorrowerPasswordResponse } from '../../shared/api'
 import AppDialog from '../components/AppDialog.vue'
 import BorrowerForm from '../components/BorrowerForm.vue'
 import BorrowerResetDialog from '../components/BorrowerResetDialog.vue'
 import TemporaryPasswordDialog from '../components/TemporaryPasswordDialog.vue'
+import { keepPageWhile } from '../leaveGuard'
 import { session } from '../session'
 
 type Dialog =
@@ -19,10 +20,11 @@ const router = useRouter()
 const lenderCode = session.user && !session.user.mustChangePassword && session.user.role === 'lender' ? session.user.lenderCode : ''
 
 const busy = ref(false)
+// Apart from `busy`, so that the form behind the reset dialog does not look like it is saving.
+const resetting = ref(false)
 const dialog = ref<Dialog | null>(null)
 
-// Leaving now would lose a password that cannot be shown again: one on its way, or one on screen.
-onBeforeRouteLeave(() => !session.user || (!busy.value && dialog.value?.kind !== 'password'))
+keepPageWhile(() => busy.value || resetting.value || dialog.value?.kind === 'password')
 
 /** Replaces the form in the history, so that Back does not come to it again. */
 function open(id: number) {
@@ -75,6 +77,7 @@ const toList = () => void router.push({ name: 'borrowers' })
   </AppDialog>
   <BorrowerResetDialog
     v-else-if="dialog?.kind === 'reset'"
+    v-model:busy="resetting"
     :borrower="dialog.borrower"
     @close="open(dialog.borrower.id)"
     @reset="dialog = { kind: 'password', title: 'New temporary password', issued: $event }"

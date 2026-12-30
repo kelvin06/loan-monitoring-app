@@ -8,12 +8,13 @@ import { lostSession } from '../lostSession'
 import AppDialog from './AppDialog.vue'
 
 const props = defineProps<{ borrower: Borrower }>()
+/** True while the request is on its way. */
+const busy = defineModel<boolean>('busy', { default: false })
 const emit = defineEmits<{ close: []; reset: [response: ResetBorrowerPasswordResponse] }>()
 
 const router = useRouter()
 const failureNote = useTemplateRef<HTMLElement>('failureNote')
 const failure = ref('')
-const busy = ref(false)
 
 async function confirm() {
   if (busy.value) return

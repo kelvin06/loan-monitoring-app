@@ -193,8 +193,9 @@ dialog::backdrop { background: rgb(27 31 36 / .5); }
 .secrets dt { font-size: 13px; color: var(--ink-2); margin-top: 10px; }
 .secrets dt:first-child { margin-top: 0; }
 .secrets dd { margin: 2px 0 0; }
-.copy-row { display: flex; gap: 8px; align-items: stretch; }
-.secret { flex: 1; min-width: 0; font: 600 17px/1.5 ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px; overflow-wrap: anywhere; user-select: all; }
+/* The button goes under the value when there is not room for both, so the value stays on one line. */
+.copy-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.secret { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow-x: auto; font: 600 17px/1.5 ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px; user-select: all; }
 .copy-row .btn { min-width: 76px; }
 
 /* home */
