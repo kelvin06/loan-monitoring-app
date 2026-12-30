@@ -10,6 +10,8 @@ import HomePage from './pages/HomePage.vue'
 import LendersPage from './pages/LendersPage.vue'
 import LoanPage from './pages/LoanPage.vue'
 import LoansPage from './pages/LoansPage.vue'
+import MyLoanPage from './pages/MyLoanPage.vue'
+import MyLoansPage from './pages/MyLoansPage.vue'
 import NewLoanPage from './pages/NewLoanPage.vue'
 import NotFoundPage from './pages/NotFoundPage.vue'
 import SettingsPage from './pages/SettingsPage.vue'
@@ -45,7 +47,8 @@ export const router = createRouter({
     },
     home('/admin', 'admin', LendersPage),
     home('/home', 'lender'),
-    home('/my', 'borrower'),
+    home('/my', 'borrower', MyLoansPage),
+    { path: '/my/:id(\\d+)', name: 'my-loan', component: MyLoanPage, meta: { title: 'Loan', role: 'borrower' } },
     // No name, email or search term is ever part of these addresses.
     { path: '/borrowers', name: 'borrowers', component: BorrowersPage, meta: { title: 'Borrowers', role: 'lender' } },
     {

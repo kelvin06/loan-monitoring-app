@@ -16,8 +16,9 @@ const who = computed(() => {
   return user.role === 'lender' ? user.lenderName : user.name
 })
 
-// Only a lender has more than one page.
+// Lenders and borrowers have pages to go between; an admin has one.
 const lenderNav = computed(() => session.user?.role === 'lender' && !session.user.mustChangePassword)
+const borrowerNav = computed(() => session.user?.role === 'borrower' && !session.user.mustChangePassword)
 /** `page` on the page itself, `true` on a page under it. */
 const current = (name: string, under: string) =>
   route.name === name ? 'page' : route.path.startsWith(under) ? 'true' : undefined
@@ -72,6 +73,9 @@ function skipToContent() {
         <RouterLink :to="{ name: 'borrowers' }" :aria-current="current('borrowers', '/borrowers')">Borrowers</RouterLink>
         <RouterLink :to="{ name: 'loans' }" :aria-current="current('loans', '/loans')">Loans</RouterLink>
         <RouterLink :to="{ name: 'settings' }" :aria-current="current('settings', '/settings')">Settings</RouterLink>
+      </nav>
+      <nav v-else-if="borrowerNav" class="nav" aria-label="Main">
+        <RouterLink :to="{ name: 'borrower' }" :aria-current="current('borrower', '/my/')">My loans</RouterLink>
       </nav>
       <div v-if="session.user" class="who">
         <span v-if="who" class="who-name">{{ who }}</span>
