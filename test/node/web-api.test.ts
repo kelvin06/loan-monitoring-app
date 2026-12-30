@@ -1,6 +1,6 @@
 // The web app's API client: what it makes of each kind of answer to GET /api/health.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getHealth, NO_ANSWER, UNEXPECTED } from '../../src/web/api'
+import { getHealth, NO_ANSWER, TIMED_OUT, UNEXPECTED } from '../../src/web/api'
 
 function answer(status: number, body: string) {
   const fetch = vi.fn().mockResolvedValue(new Response(body, { status }))
@@ -44,5 +44,30 @@ describe('getHealth', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
 
     expect(await getHealth()).toEqual({ ok: false, message: NO_ANSWER })
+  })
+})
+
+describe('getHealth when the server is too slow', () => {
+  // The 10 seconds are not waited out: the signal arrives already timed out.
+  function timedOut() {
+    const reason = new DOMException('The operation timed out.', 'TimeoutError')
+    return vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort(reason))
+  }
+
+  afterEach(() => vi.restoreAllMocks())
+
+  it('says so when no answer comes within 10 seconds', async () => {
+    const timeout = timedOut()
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new DOMException('', 'TimeoutError')))
+
+    expect(await getHealth()).toEqual({ ok: false, message: TIMED_OUT })
+    expect(timeout).toHaveBeenCalledWith(10_000)
+  })
+
+  it('says so when the answer stops partway', async () => {
+    timedOut()
+    answer(200, '{"ok":')
+
+    expect(await getHealth()).toEqual({ ok: false, message: TIMED_OUT })
   })
 })

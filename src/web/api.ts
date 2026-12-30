@@ -4,6 +4,7 @@ import type { ApiErrorBody, HealthResponse } from '../shared/api'
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; message: string }
 
 export const NO_ANSWER = 'Could not reach the server. Check that it is running, then try again.'
+export const TIMED_OUT = 'The server did not answer in time. Check that it is running, then try again.'
 export const UNEXPECTED = 'The server sent an answer the app did not expect.'
 
 const TIMEOUT_MS = 10_000
@@ -22,13 +23,13 @@ async function get<T>(path: string, isData: (body: unknown) => body is T): Promi
   try {
     response = await fetch(path, { headers: { Accept: 'application/json' }, cache: 'no-store', signal })
   } catch {
-    return { ok: false, message: NO_ANSWER }
+    return { ok: false, message: signal.aborted ? TIMED_OUT : NO_ANSWER }
   }
 
   try {
     body = await response.json()
   } catch {
-    return { ok: false, message: signal.aborted ? NO_ANSWER : UNEXPECTED }
+    return { ok: false, message: signal.aborted ? TIMED_OUT : UNEXPECTED }
   }
 
   if (response.ok && isData(body)) return { ok: true, data: body }
