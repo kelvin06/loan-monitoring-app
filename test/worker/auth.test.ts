@@ -719,6 +719,7 @@ describe('every route, as every caller', () => {
       otherBorrower: status,
     }) satisfies Record<Caller, number>
   const signedIn = { ...all(200), signedOut: 401 }
+  const adminOnly = { ...all(403), signedOut: 401, admin: 200 }
 
   const table: Record<string, { body?: unknown; expect: Record<Caller, number> }> = {
     'GET /api/health': { expect: all(200) },
@@ -727,6 +728,19 @@ describe('every route, as every caller', () => {
     'POST /api/auth/sign-out': { expect: all(200) },
     'POST /api/auth/change-password': { body: { currentPassword: PASSWORD, newPassword: OTHER }, expect: signedIn },
     'GET /api/auth/me': { expect: signedIn },
+    // ':id' is a third lender, so that acting on it leaves the callers signed in.
+    'GET /api/lenders': { expect: adminOnly },
+    'POST /api/lenders': {
+      body: { name: 'Third', email: 'third@example.com', requestKey: 'route-table-key' },
+      expect: adminOnly,
+    },
+    'POST /api/lenders/:id/update': { body: { name: 'Renamed', email: 'renamed@example.com' }, expect: adminOnly },
+    'POST /api/lenders/:id/suspend': { expect: adminOnly },
+    'POST /api/lenders/:id/reactivate': { expect: adminOnly },
+    'POST /api/lenders/:id/reset-password': { expect: adminOnly },
+    'GET /api/lender/self': {
+      expect: { ...all(403), signedOut: 401, lender: 200, otherLender: 200 },
+    },
   }
 
   // Hono registers middleware, the 405 answers and app.all() alike as ALL, so those are counted one by
@@ -741,6 +755,12 @@ describe('every route, as every caller', () => {
     'ALL /api/auth/sign-out', // 405
     'ALL /api/auth/change-password', // 405
     'ALL /api/auth/me', // 405
+    'ALL /api/lenders', // 405
+    'ALL /api/lenders/:id/update', // 405
+    'ALL /api/lenders/:id/suspend', // 405
+    'ALL /api/lenders/:id/reactivate', // 405
+    'ALL /api/lenders/:id/reset-password', // 405
+    'ALL /api/lender/self', // 405
   ]
 
   const unlisted = (routes: { method: string; path: string }[]) => {
@@ -779,6 +799,9 @@ describe('every route, as every caller', () => {
     await insert('accounts', accountRow('borrower', 'new@example.com', l1.id, fresh)).run()
     await setPassword(await scalar('SELECT max(id) FROM accounts'), PASSWORD, { temporary: true })
 
+    const third = await makeLender('THRD23')
+    const url = path.replace(':id', String(third.id))
+
     const callers: Record<Caller, () => Promise<string | undefined>> = {
       signedOut: async () => undefined,
       temporary: () => cookieFor('new@example.com', 'TAMA23'),
@@ -792,7 +815,7 @@ describe('every route, as every caller', () => {
       // A different unknown email each time, so that the callers do not lock it.
       const listed = table[route]!.body as object | undefined
       const body = listed && 'email' in listed ? { ...listed, email: `unknown.${caller}@example.com` } : listed
-      const res = await call(path, { method, cookie: await cookie(), body })
+      const res = await call(url, { method, cookie: await cookie(), body })
       expect([caller, res.status]).toEqual([caller, table[route]!.expect[caller]])
     }
   })

@@ -1,6 +1,20 @@
 // The web app's API client: what it sends, and what it makes of each kind of answer.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { changePassword, getMe, NO_ANSWER, signIn, signOut, TIMED_OUT, UNEXPECTED } from '../../src/web/api'
+import {
+  changePassword,
+  createLender,
+  getLenders,
+  getLenderSelf,
+  getMe,
+  NO_ANSWER,
+  resetLenderPassword,
+  setLenderStatus,
+  signIn,
+  signOut,
+  TIMED_OUT,
+  UNEXPECTED,
+  updateLender,
+} from '../../src/web/api'
 
 function answer(status: number, body: string) {
   const fetch = vi.fn().mockResolvedValue(new Response(body, { status }))
@@ -111,5 +125,45 @@ describe('when the server is too slow', () => {
     answer(200, '{"user":')
 
     expect(await getMe()).toEqual({ ok: false, message: TIMED_OUT })
+  })
+})
+
+describe('lenders', () => {
+  const row = { id: 3, code: 'DEMA23', name: 'Demo', email: 'a@example.com', status: 'active', borrowerCount: 0 }
+  const issued = { lender: row, temporaryPassword: 'abcd-efgh-jkmn-pqrs', temporaryPasswordExpiresAt: 1 }
+  const values = { name: 'Demo', email: 'a@example.com' }
+
+  it.each([
+    ['createLender', () => createLender({ ...values, requestKey: 'key-12345' }), '/api/lenders',
+      { ...values, requestKey: 'key-12345' }, { ...issued, alreadyCreated: false }],
+    ['updateLender', () => updateLender(3, values), '/api/lenders/3/update', values, { lender: row }],
+    ['suspend', () => setLenderStatus(3, 'suspend'), '/api/lenders/3/suspend', undefined, { lender: row }],
+    ['reactivate', () => setLenderStatus(3, 'reactivate'), '/api/lenders/3/reactivate', undefined, { lender: row }],
+    ['resetLenderPassword', () => resetLenderPassword(3), '/api/lenders/3/reset-password', undefined, issued],
+  ])('%s posts to its route', async (_name, call, path, sent, body) => {
+    const fetch = answer(200, JSON.stringify(body))
+
+    expect(await call()).toEqual({ ok: true, data: body })
+    const [url, init] = fetch.mock.calls[0]
+    expect(url).toBe(path)
+    expect(init.method).toBe('POST')
+    expect(init.body && JSON.parse(init.body)).toEqual(sent)
+  })
+
+  it('accepts a repeated create without a password', async () => {
+    answer(200, JSON.stringify({ lender: row, alreadyCreated: true }))
+
+    expect((await createLender({ ...values, requestKey: 'key-12345' })).ok).toBe(true)
+  })
+
+  it.each([
+    ['a create without its password', () => createLender({ ...values, requestKey: 'k' }), { lender: row, alreadyCreated: false }],
+    ['a reset without its password', () => resetLenderPassword(3), { lender: row }],
+    ['a list with a broken row', () => getLenders(), { lenders: [row, { ...row, borrowerCount: undefined }] }],
+    ['a lender without a reset time', () => getLenderSelf(), { lender: { name: 'Demo', code: 'DEMA23' } }],
+  ])('is an error for %s', async (_case, call, body) => {
+    answer(200, JSON.stringify(body))
+
+    expect(await call()).toEqual({ ok: false, message: UNEXPECTED })
   })
 })

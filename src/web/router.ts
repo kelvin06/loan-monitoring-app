@@ -1,9 +1,10 @@
-import { nextTick } from 'vue'
+import { nextTick, type Component } from 'vue'
 import { createRouter, createWebHistory, START_LOCATION } from 'vue-router'
 import type { Role } from '../shared/api'
 import { HOME_TITLES, redirectFor } from './access'
 import ChangePasswordPage from './pages/ChangePasswordPage.vue'
 import HomePage from './pages/HomePage.vue'
+import LendersPage from './pages/LendersPage.vue'
 import NotFoundPage from './pages/NotFoundPage.vue'
 import SignInPage from './pages/SignInPage.vue'
 import { loadSession, session } from './session'
@@ -16,10 +17,10 @@ declare module 'vue-router' {
   }
 }
 
-const home = (path: string, role: Role) => ({
+const home = (path: string, role: Role, component: Component = HomePage) => ({
   path,
   name: role,
-  component: HomePage,
+  component,
   meta: { title: HOME_TITLES[role], role },
 })
 
@@ -35,7 +36,7 @@ export const router = createRouter({
       component: ChangePasswordPage,
       meta: { title: 'Change password' },
     },
-    home('/admin', 'admin'),
+    home('/admin', 'admin', LendersPage),
     home('/home', 'lender'),
     home('/my', 'borrower'),
     { path: '/:pathMatch(.*)*', name: 'not-found', component: NotFoundPage, meta: { title: 'Page not found' } },

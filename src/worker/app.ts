@@ -4,6 +4,7 @@ import { apiError } from './errors'
 import { sameOrigin } from './middleware'
 import { auth } from './routes/auth'
 import { health } from './routes/health'
+import { lender, lenders } from './routes/lenders'
 
 const clock = () => Math.floor(Date.now() / 1000)
 
@@ -42,6 +43,8 @@ export function createApp({ now = clock }: { now?: () => number } = {}) {
 
   app.route('/api/health', health)
   app.route('/api/auth', auth)
+  app.route('/api/lender', lender)
+  app.route('/api/lenders', lenders)
 
   return app
 }

@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import type { SessionUser } from '../../src/shared/api'
 import { redirectFor } from '../../src/web/access'
 import type { ApiFailure } from '../../src/web/api'
-import { changeErrors, changeFailure, signInErrors, signInFailure } from '../../src/web/forms'
+import { manilaDateTime } from '../../src/web/format'
+import { changeErrors, changeFailure, lenderErrors, lenderFailure, signInErrors, signInFailure } from '../../src/web/forms'
 
 const temporary: SessionUser = { role: 'borrower', mustChangePassword: true }
 const admin: SessionUser = { role: 'admin', mustChangePassword: false, email: 'a@example.com' }
@@ -116,5 +117,51 @@ describe('changeFailure', () => {
     expect(changeFailure(failure('password_unchanged'), false).field).toBe('newPassword')
     expect(changeFailure(failure('password_length'), true)).toEqual({ field: 'newPassword', message: 'From the server.' })
     expect(changeFailure(failure('internal_error'), true)).toEqual({ message: 'From the server.' })
+  })
+})
+
+describe('lenderErrors', () => {
+  const good = { name: 'Demo Lending', email: 'a@example.com' }
+
+  it('passes a name and email, spaces around them aside', () => {
+    expect(lenderErrors(good)).toEqual({})
+    expect(lenderErrors({ name: '  A  ', email: ' a@localhost ' })).toEqual({})
+  })
+
+  it('counts the trimmed name in code points, 1 to 100', () => {
+    expect(lenderErrors({ ...good, name: ` ${'\u{1F511}'.repeat(100)} ` })).toEqual({})
+    expect(lenderErrors({ ...good, name: 'a'.repeat(101) }).name).toContain('100 characters')
+    expect(lenderErrors({ ...good, name: '   ' }).name).toContain('Enter')
+  })
+
+  it('refuses control characters and half characters in a name', () => {
+    expect(lenderErrors({ ...good, name: 'A\tB' }).name).toBeDefined()
+    expect(lenderErrors({ ...good, name: 'A\ud800' }).name).toBeDefined()
+  })
+
+  it.each(['', 'ana', 'a b@example.com', 'ana@', 'añ@example.com', `${'a'.repeat(250)}@b.co`])(
+    'refuses the email "%s"',
+    (email) => expect(lenderErrors({ ...good, email }).email).toBeDefined(),
+  )
+})
+
+describe('lenderFailure', () => {
+  const failure = (code: ApiFailure['code']) => ({ ok: false as const, code, message: 'From the server.' })
+
+  it('puts a refusal on the field it is about', () => {
+    expect(lenderFailure(failure('invalid_name')).field).toBe('name')
+    expect(lenderFailure(failure('invalid_email')).field).toBe('email')
+    expect(lenderFailure(failure('email_taken'))).toEqual({
+      field: 'email',
+      message: 'From the server. Use a different email.',
+    })
+    expect(lenderFailure(failure('internal_error'))).toEqual({ message: 'From the server.' })
+  })
+})
+
+describe('manilaDateTime', () => {
+  it('shows Unix seconds as Manila date and time, 8 hours ahead of UTC', () => {
+    expect(manilaDateTime(Date.UTC(2026, 11, 31, 16, 5) / 1000)).toBe('1 Jan 2027, 00:05')
+    expect(manilaDateTime(Date.UTC(2026, 8, 9, 6, 0) / 1000)).toBe('9 Sep 2026, 14:00')
   })
 })

@@ -2,7 +2,7 @@
 
 Lending records for lenders and their borrowers, in Philippine pesos. Vue web app and a TypeScript API (Hono) in one Cloudflare Worker, with a D1 (SQLite) database.
 
-So far: sign-in, sign-out and password change for the admin, lenders and borrowers. It runs **locally only**: no Cloudflare account, login or deploy is needed.
+So far: sign-in, sign-out and password change for the admin, lenders and borrowers, and the admin's management of lenders. It runs **locally only**: no Cloudflare account, login or deploy is needed.
 
 ## Run it
 
@@ -48,6 +48,14 @@ node scripts/admin.mjs reset
 ```
 
 Sign in with the email, leaving the lender code empty; the app asks you to choose a password (10 to 128 characters). Both commands work on the local database only, and read the secret from `.dev.vars` (or from `APP_SECRET` if that is set in your shell; it must be the same value the app uses).
+
+## Lenders
+
+The admin adds, edits, suspends and reactivates lenders and issues them new temporary passwords; lenders are never deleted. A temporary password and the lender code are shown when the lender is added. The password cannot be shown again: if it is lost, issue a new one. A lender sees when its password was last reset.
+
+- **Suspend** signs the lender out and refuses its sign-in and writes. Its borrowers can still sign in.
+- **Changing a lender's email** (more than upper or lower case) signs the lender out.
+- **Reset password** signs the lender out and clears the lockout on its login (not on the address it tried from).
 
 ## Sign-in rules
 

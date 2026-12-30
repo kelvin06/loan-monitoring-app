@@ -83,15 +83,25 @@ export async function sha256Hex(text) {
   return toHex(await crypto.subtle.digest('SHA-256', encoder.encode(text)))
 }
 
-/** 16 characters that are hard to misread (about 79 bits), shown once to whoever creates the account. */
-export function newTemporaryPassword() {
-  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789'
-  const limit = 256 - (256 % alphabet.length) // bytes above this would favour some letters
+/** A random string over `alphabet`, without favouring any of its characters. */
+function randomString(alphabet, length, drawn) {
+  const limit = 256 - (256 % alphabet.length) // bytes above this would favour some characters
   let chars = ''
-  while (chars.length < 16) {
-    for (const byte of crypto.getRandomValues(new Uint8Array(32))) {
-      if (byte < limit && chars.length < 16) chars += alphabet[byte % alphabet.length]
+  while (chars.length < length) {
+    for (const byte of crypto.getRandomValues(new Uint8Array(drawn))) {
+      if (byte < limit && chars.length < length) chars += alphabet[byte % alphabet.length]
     }
   }
+  return chars
+}
+
+/** A lender code: 6 characters without I, L, O, 0 and 1. The database refuses one already in use. */
+export function newLenderCode() {
+  return randomString('ABCDEFGHJKMNPQRSTUVWXYZ23456789', 6, 12)
+}
+
+/** 16 characters that are hard to misread (about 79 bits), shown once to whoever creates the account. */
+export function newTemporaryPassword() {
+  const chars = randomString('abcdefghjkmnpqrstuvwxyz23456789', 16, 32)
   return chars.match(/.{4}/g).join('-')
 }
