@@ -10,11 +10,13 @@ import { getLoan } from '../api'
 import CancelLoanDialog from '../components/CancelLoanDialog.vue'
 import DiscardDialog from '../components/DiscardDialog.vue'
 import EntryDialog from '../components/EntryDialog.vue'
-import EntryShares from '../components/EntryShares.vue'
-import InstalmentItem from '../components/InstalmentItem.vue'
+import LedgerEntryItem from '../components/LedgerEntryItem.vue'
+import LedgerSchedule from '../components/LedgerSchedule.vue'
+import LedgerStanding from '../components/LedgerStanding.vue'
+import LedgerSummary from '../components/LedgerSummary.vue'
 import LoanBadges from '../components/LoanBadges.vue'
+import LoanTerms from '../components/LoanTerms.vue'
 import PayControls from '../components/PayControls.vue'
-import ScheduleTable from '../components/ScheduleTable.vue'
 import {
   amountError,
   canUndo,
@@ -25,9 +27,9 @@ import {
   type Outcome,
   type Unanswered,
 } from '../entryForm'
-import { calendarDate, percent, pesos } from '../format'
+import { calendarDate, pesos } from '../format'
 import { askBeforeLeaving, keepPageWhile } from '../leaveGuard'
-import { entryTitle, INSTALMENT_BADGES, rateText, reversalText, scheduleText } from '../loanViews'
+import { entryTitle, reversalText } from '../loanViews'
 import { lostSession } from '../lostSession'
 import { showToast } from '../session'
 
@@ -307,154 +309,33 @@ const undoName = (entry: LedgerEntry) => ` payment of ${pesos(entry.cashCentavos
       </p>
       <p class="pre-line break">Reason: {{ ledger.cancellation.reason }}</p>
     </div>
-    <div v-if="!figures" class="note warn">
-      <p class="strong">Figures unavailable</p>
-      <p>
-        What is owed on this loan cannot be calculated. It does not mean nothing is owed. The terms and schedule below are
-        as saved.
-      </p>
-    </div>
-    <div v-else-if="figures.status === 'fully_paid'" class="note ok">
-      <p><strong>Fully paid.</strong> Nothing more is owed on this loan.</p>
-    </div>
+    <LedgerStanding :figures="figures" />
 
-    <div v-if="owing">
-      <dl class="summary">
-        <div>
-          <dt>Total owed</dt>
-          <dd class="big num">{{ pesos(owing.totalOwedCentavos) }}</dd>
-        </div>
-        <div>
-          <dt>Next due</dt>
-          <template v-if="owing.nextDue">
-            <dd class="mid num">{{ pesos(owing.nextDue.amountCentavos) }}</dd>
-            <dd class="small muted">
-              {{ calendarDate(owing.nextDue.dueDate) }}{{ owing.nextDue.dueDate === ledger.asOf ? ' (today)' : '' }}
-            </dd>
-            <dd v-if="payNumber">
-              <button type="button" class="link small" @click="goToNext">Go to instalment {{ payNumber }}</button>
-            </dd>
-          </template>
-          <dd v-else class="mid">Nothing due</dd>
-        </div>
-        <div>
-          <dt>Overdue</dt>
-          <dd class="mid num" :class="{ 'is-over': owing.overdueCentavos > 0 }">{{ pesos(owing.overdueCentavos) }}</dd>
-        </div>
-      </dl>
-      <p class="table-notes small muted">As of {{ calendarDate(ledger.asOf) }} in Manila.</p>
-    </div>
+    <LedgerSummary v-if="owing" :owing="owing" :as-of="ledger.asOf">
+      <dd v-if="payNumber">
+        <button type="button" class="link small" @click="goToNext">Go to instalment {{ payNumber }}</button>
+      </dd>
+    </LedgerSummary>
 
-    <section aria-labelledby="schedule-title">
-      <div class="section-head"><h2 id="schedule-title">Schedule</h2></div>
-      <template v-if="owing">
-        <div class="panel ledger-wide">
-          <table class="figures">
-            <caption class="sr">Schedule with unpaid amounts, as of {{ calendarDate(ledger.asOf) }}</caption>
-            <thead>
-              <tr>
-                <th scope="col">No.</th>
-                <th scope="col">Due date</th>
-                <th scope="col" class="r">Instalment</th>
-                <th scope="col" class="r">Unpaid penalty</th>
-                <th scope="col" class="r">Unpaid interest</th>
-                <th scope="col" class="r">Unpaid principal</th>
-                <th scope="col" class="r">Unpaid total</th>
-                <th scope="col">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              <template v-for="row in ledger.instalments" :key="row.number">
-                <tr :class="{ 'is-next': row.number === payNumber }">
-                  <th scope="row" class="num">{{ row.number }}</th>
-                  <td class="nowrap">{{ calendarDate(row.dueDate) }}</td>
-                  <td class="r num muted">{{ pesos(row.totalCentavos) }}</td>
-                  <template v-if="row.state">
-                    <td class="r num">
-                      {{ pesos(row.state.unpaidPenaltyCentavos) }}
-                      <span v-if="row.state.penaltyCentavos !== row.state.unpaidPenaltyCentavos" class="small muted block">
-                        {{ pesos(row.state.penaltyCentavos) }} charged
-                      </span>
-                    </td>
-                    <td class="r num">{{ pesos(row.state.unpaidInterestCentavos) }}</td>
-                    <td class="r num">{{ pesos(row.state.unpaidPrincipalCentavos) }}</td>
-                    <td class="r num strong">{{ pesos(row.state.unpaidCentavos) }}</td>
-                    <td>
-                      <span v-if="row.state.status" class="badge" :class="INSTALMENT_BADGES[row.state.status].style">
-                        {{ INSTALMENT_BADGES[row.state.status].text }}
-                      </span>
-                    </td>
-                  </template>
-                </tr>
-                <tr v-if="row.number === payNumber" class="pay-tr">
-                  <td colspan="8">
-                    <PayControls
-                      v-model="rowAmount"
-                      :number="row.number"
-                      :error="rowError"
-                      @mark="openEntry('payment', true, null, $event.currentTarget)"
-                      @review="reviewAmount"
-                    />
-                  </td>
-                </tr>
-              </template>
-            </tbody>
-            <tfoot>
-              <tr>
-                <th scope="row" colspan="3">Total owed</th>
-                <td class="r num">{{ pesos(owing.unpaidPenaltyCentavos) }}</td>
-                <td class="r num">{{ pesos(owing.unpaidInterestCentavos) }}</td>
-                <td class="r num">{{ pesos(owing.unpaidPrincipalCentavos) }}</td>
-                <td class="r num">{{ pesos(owing.totalOwedCentavos) }}</td>
-                <td></td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-        <div class="panel ledger-narrow">
-          <ul class="rows inst-list" aria-label="Schedule with unpaid amounts">
-            <InstalmentItem
-              v-for="row in ledger.instalments"
-              :key="row.number"
-              :number="row.number"
-              :due-date="row.dueDate"
-              :amount-centavos="row.state?.unpaidCentavos ?? row.totalCentavos"
-              amount-label="Unpaid"
-              :badge="row.state?.status ? INSTALMENT_BADGES[row.state.status] : undefined"
-              :parts="[
-                ['Unpaid penalty', row.state?.unpaidPenaltyCentavos ?? 0],
-                ['Unpaid interest', row.state?.unpaidInterestCentavos ?? 0],
-                ['Unpaid principal', row.state?.unpaidPrincipalCentavos ?? 0],
-                ['Scheduled instalment', row.totalCentavos],
-                ['Penalty charged', row.state?.penaltyCentavos ?? 0],
-              ]"
-            >
-              <PayControls
-                v-if="row.number === payNumber"
-                v-model="rowAmount"
-                :number="row.number"
-                :error="rowError"
-                @mark="openEntry('payment', true, null, $event.currentTarget)"
-                @review="reviewAmount"
-              />
-            </InstalmentItem>
-          </ul>
-          <div class="inst-foot">
-            <span>Total owed</span>
-            <span class="num">{{ pesos(owing.totalOwedCentavos) }}</span>
-          </div>
-        </div>
-      </template>
-      <template v-else>
-        <ScheduleTable
-          :rows="ledger.instalments"
-          :principal-centavos="loan.principalCentavos"
-          :interest-centavos="loan.totalInterestCentavos"
-          :total-centavos="loan.principalCentavos + loan.totalInterestCentavos"
+    <LedgerSchedule
+      :instalments="ledger.instalments"
+      :principal-centavos="loan.principalCentavos"
+      :total-interest-centavos="loan.totalInterestCentavos"
+      :owing="owing"
+      :as-of="ledger.asOf"
+      :cancelled="cancelled"
+      :pay-number="payNumber"
+    >
+      <template #pay="{ number }">
+        <PayControls
+          v-model="rowAmount"
+          :number="number"
+          :error="rowError"
+          @mark="openEntry('payment', true, null, $event.currentTarget)"
+          @review="reviewAmount"
         />
-        <p v-if="cancelled" class="table-notes small muted">The schedule is kept for reference. It is not owed.</p>
       </template>
-    </section>
+    </LedgerSchedule>
 
     <div class="cols loan-cols">
       <section aria-labelledby="history-title">
@@ -464,82 +345,37 @@ const undoName = (entry: LedgerEntry) => ` payment of ${pesos(entry.cashCentavos
           <p v-else>No payments recorded.</p>
         </div>
         <ul v-else class="panel rows" aria-label="Entries on this loan, latest first">
-          <li v-for="entry in newestFirst" :key="entry.id">
-            <div class="entry-main">
-              <div>
-                <strong>{{ entryTitle(entry) }}</strong>
-                <span v-if="entry.reversed" class="badge b-reversed">Undone</span>
-                <p class="small muted">Dated {{ calendarDate(entry.date) }}</p>
-                <p v-if="entry.type === 'payoff'" class="small num">Discount {{ pesos(entry.discountCentavos) }}</p>
-                <p v-if="entry.type === 'reversal'" class="small muted">{{ reversalText(entry, ledger.entries) }}</p>
-              </div>
-              <div v-if="entry.type === 'payment' || entry.type === 'payoff'" class="entry-side">
-                <p class="num strong" :class="{ struck: entry.reversed }">{{ pesos(entry.cashCentavos) }}</p>
-                <button
-                  v-if="canUndo(ledger, entry)"
-                  type="button"
-                  class="link small"
-                  @click="openEntry('undo', false, entry, $event.currentTarget)"
-                >
-                  Undo<span class="sr">{{ undoName(entry) }}</span>
-                </button>
-              </div>
-            </div>
-            <details v-if="shareRows(entry).length" class="alloc">
-              <summary>Where it went<span class="sr">: {{ entryTitle(entry) }} dated {{ calendarDate(entry.date) }}</span></summary>
-              <EntryShares :parts="shareRows(entry)" />
-            </details>
-          </li>
+          <LedgerEntryItem
+            v-for="entry in newestFirst"
+            :key="entry.id"
+            :title="entryTitle(entry)"
+            :date="entry.date"
+            :cash-centavos="entry.type === 'payment' || entry.type === 'payoff' ? entry.cashCentavos : null"
+            :undone="entry.reversed"
+            :shares="shareRows(entry)"
+          >
+            <p v-if="entry.type === 'payoff'" class="small num">Discount {{ pesos(entry.discountCentavos) }}</p>
+            <p v-if="entry.type === 'reversal'" class="small muted">{{ reversalText(entry, ledger.entries) }}</p>
+            <template v-if="canUndo(ledger, entry)" #action>
+              <button type="button" class="link small" @click="openEntry('undo', false, entry, $event.currentTarget)">
+                Undo<span class="sr">{{ undoName(entry) }}</span>
+              </button>
+            </template>
+          </LedgerEntryItem>
         </ul>
         <p v-if="ledger.entries.some((entry) => canUndo(ledger!, entry))" class="table-notes small muted">
           Payments cannot be edited or deleted. Only the latest one can be undone.
         </p>
       </section>
 
-      <section aria-labelledby="terms-title">
-        <div class="section-head"><h2 id="terms-title">Loan terms</h2></div>
-        <div class="panel panel-pad">
-          <dl class="kv flush">
-            <dt>Borrower</dt>
-            <dd class="break">
-              <RouterLink :to="{ name: 'borrower-detail', params: { id: loan.borrower.id } }">
-                {{ loan.borrower.name }}
-              </RouterLink>
-            </dd>
-            <dt>Loan amount</dt>
-            <dd class="num">{{ pesos(loan.loanAmountCentavos) }}</dd>
-            <dt>Down payment</dt>
-            <dd class="num">{{ pesos(loan.downPaymentCentavos) }}</dd>
-            <dt>Principal</dt>
-            <dd class="num">{{ pesos(loan.principalCentavos) }}</dd>
-            <dt>Rate per month</dt>
-            <dd>{{ rateText(loan.rateBp, loan.method) }}</dd>
-            <dt>Schedule</dt>
-            <dd>{{ scheduleText(loan.scheduleType, loan.dueDays, loan.termMonths) }}</dd>
-            <dt>Release date</dt>
-            <dd>{{ calendarDate(loan.releaseDate) }}</dd>
-            <dt>First due</dt>
-            <dd>{{ calendarDate(loan.firstDueDate) }}</dd>
-            <dt>Late penalty</dt>
-            <dd class="num">{{ percent(loan.penaltyBp) }}</dd>
-            <dt>Grace days</dt>
-            <dd class="num">{{ loan.graceDays }}</dd>
-            <dt>Total interest</dt>
-            <dd class="num">{{ pesos(loan.totalInterestCentavos) }}</dd>
-            <template v-for="fee in loan.fees" :key="fee.name">
-              <dt class="break">{{ fee.name }}</dt>
-              <dd class="num">{{ pesos(fee.amountCentavos) }}</dd>
-            </template>
-            <template v-if="!loan.fees.length">
-              <dt>Fees</dt>
-              <dd>None</dd>
-            </template>
-            <dt>Money released</dt>
-            <dd class="num">{{ pesos(loan.moneyReleasedCentavos) }}</dd>
-          </dl>
-          <p class="small muted terms-note">Terms are fixed once a loan is saved.</p>
-        </div>
-      </section>
+      <LoanTerms :loan="loan">
+        <dt>Borrower</dt>
+        <dd class="break">
+          <RouterLink :to="{ name: 'borrower-detail', params: { id: loan.borrower.id } }">
+            {{ loan.borrower.name }}
+          </RouterLink>
+        </dd>
+      </LoanTerms>
     </div>
   </template>
 

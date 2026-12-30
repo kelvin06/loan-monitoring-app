@@ -32,6 +32,10 @@ import type {
   LoanListResponse,
   LoanPreviewResponse,
   LoanTermsRequest,
+  MyLoanLedgerResponse,
+  MyLoanListItem,
+  MyLoanListResponse,
+  MyPayment,
   NextDue,
   PaymentPreviewRequest,
   PaymentPreviewResponse,
@@ -442,17 +446,17 @@ function isCreatedLoan(body: unknown): body is CreateLoanResponse {
   return !!created && isWhole(created.loanId) && typeof created.alreadyCreated === 'boolean'
 }
 
+/** A row's figures. Null is an answer (it cannot be calculated); a missing field is not. */
+const isListFigures = (figures: LoanListItem['figures'] | undefined) =>
+  figures === null ||
+  (isLoanStatus(figures?.status) &&
+    wholes(figures, 'totalOwedCentavos', 'overdueCentavos') &&
+    isNextDue(figures!.nextDue))
+
 function isListedLoan(value: unknown): value is LoanListItem {
   if (!wholes(value, 'id', 'borrowerId', 'principalCentavos')) return false
   const { borrowerName, releaseDate, figures } = value as LoanListItem
-  return (
-    typeof borrowerName === 'string' &&
-    isDay(releaseDate) &&
-    (figures === null ||
-      (isLoanStatus(figures?.status) &&
-        wholes(figures, 'totalOwedCentavos', 'overdueCentavos') &&
-        isNextDue(figures.nextDue)))
-  )
+  return typeof borrowerName === 'string' && isDay(releaseDate) && isListFigures(figures)
 }
 
 function isLoanList(body: unknown): body is LoanListResponse {
@@ -503,14 +507,10 @@ function isEntry(value: unknown): value is LedgerEntry {
   )
 }
 
-function isLedger(body: unknown): body is LoanLedgerResponse {
-  const ledger = body as Partial<LoanLedgerResponse> | null
-  const loan = ledger?.loan
-  const figures = ledger?.figures
-  const cancellation = ledger?.cancellation
+/** A loan's terms and fees, as both ledgers give them. */
+function isTerms(value: unknown): boolean {
+  const loan = value as MyLoanLedgerResponse['loan']
   return (
-    !!ledger &&
-    isDay(ledger.asOf) &&
     wholes(
       loan,
       'id',
@@ -525,25 +525,39 @@ function isLedger(body: unknown): body is LoanLedgerResponse {
       'penaltyBp',
       'graceDays',
     ) &&
-    isName(loan!.borrower) &&
-    isMethod(loan!.method) &&
-    (loan!.scheduleType === 'monthly' || loan!.scheduleType === 'semi_monthly') &&
-    isDays(loan!.dueDays) &&
-    isDay(loan!.releaseDate) &&
-    isDay(loan!.firstDueDate) &&
-    Array.isArray(loan!.fees) &&
-    loan!.fees.every(isLoanFee) &&
-    (figures === null ||
-      (isLoanStatus(figures?.status) &&
-        wholes(
-          figures,
-          'totalOwedCentavos',
-          'overdueCentavos',
-          'unpaidPrincipalCentavos',
-          'unpaidInterestCentavos',
-          'unpaidPenaltyCentavos',
-        ) &&
-        isNextDue(figures!.nextDue))) &&
+    isMethod(loan.method) &&
+    (loan.scheduleType === 'monthly' || loan.scheduleType === 'semi_monthly') &&
+    isDays(loan.dueDays) &&
+    isDay(loan.releaseDate) &&
+    isDay(loan.firstDueDate) &&
+    Array.isArray(loan.fees) &&
+    loan.fees.every(isLoanFee)
+  )
+}
+
+/** As for a row, with what is owed broken down. */
+const isFigures = (figures: LoanLedgerResponse['figures'] | undefined) =>
+  figures === null ||
+  (isLoanStatus(figures?.status) &&
+    wholes(
+      figures,
+      'totalOwedCentavos',
+      'overdueCentavos',
+      'unpaidPrincipalCentavos',
+      'unpaidInterestCentavos',
+      'unpaidPenaltyCentavos',
+    ) &&
+    isNextDue(figures!.nextDue))
+
+function isLedger(body: unknown): body is LoanLedgerResponse {
+  const ledger = body as Partial<LoanLedgerResponse> | null
+  const cancellation = ledger?.cancellation
+  return (
+    !!ledger &&
+    isDay(ledger.asOf) &&
+    isTerms(ledger.loan) &&
+    isName(ledger.loan!.borrower) &&
+    isFigures(ledger.figures) &&
     Array.isArray(ledger.instalments) &&
     ledger.instalments.every(isLedgerInstalment) &&
     Array.isArray(ledger.entries) &&
@@ -635,4 +649,52 @@ export function undoPayment(
 
 export function getDueList(): Promise<ApiResult<DueListResponse>> {
   return request('GET', '/api/lender/due', isDueList)
+}
+
+// A borrower's own loans. Borrower only, read only; the Worker takes who is asking from the session.
+
+/** What both answers say about who they are for. */
+function isOwnAnswer(body: unknown): boolean {
+  const { asOf, lenderName, borrowerName } = (body ?? {}) as Partial<MyLoanListResponse>
+  return isDay(asOf) && typeof lenderName === 'string' && typeof borrowerName === 'string'
+}
+
+function isMyListedLoan(value: unknown): value is MyLoanListItem {
+  if (!wholes(value, 'id', 'principalCentavos')) return false
+  const { releaseDate, figures } = value as MyLoanListItem
+  return isDay(releaseDate) && isListFigures(figures)
+}
+
+function isMyLoanList(body: unknown): body is MyLoanListResponse {
+  if (!isOwnAnswer(body)) return false
+  const { loans } = body as Partial<MyLoanListResponse>
+  return Array.isArray(loans) && loans.every(isMyListedLoan)
+}
+
+function isMyPayment(value: unknown): value is MyPayment {
+  if (!wholes(value, 'cashCentavos')) return false
+  const { date, undone, allocation } = value as MyPayment
+  return isDay(date) && typeof undone === 'boolean' && (allocation === null || isShares(allocation))
+}
+
+function isMyLedger(body: unknown): body is MyLoanLedgerResponse {
+  if (!isOwnAnswer(body)) return false
+  const { loan, figures, instalments, payments, cancelDate } = body as Partial<MyLoanLedgerResponse>
+  return (
+    isTerms(loan) &&
+    isFigures(figures) &&
+    Array.isArray(instalments) &&
+    instalments.every(isLedgerInstalment) &&
+    Array.isArray(payments) &&
+    payments.every(isMyPayment) &&
+    (cancelDate === null || isDay(cancelDate))
+  )
+}
+
+export function getMyLoans(): Promise<ApiResult<MyLoanListResponse>> {
+  return request('GET', '/api/my/loans', isMyLoanList)
+}
+
+export function getMyLoan(id: number): Promise<ApiResult<MyLoanLedgerResponse>> {
+  return request('GET', `/api/my/loans/${id}`, isMyLedger)
 }

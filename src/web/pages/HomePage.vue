@@ -1,4 +1,4 @@
-<!-- The lender's home, with what is due today and overdue, and the borrower's, whose loans are not built yet. -->
+<!-- The lender's home, with what is due today and overdue. -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
@@ -47,12 +47,11 @@ onMounted(() => {
 
 <template>
   <template v-if="user">
-    <div class="head-row" :class="{ narrow: user.role !== 'lender' }">
+    <div class="head-row">
       <div class="head-title">
         <h1 ref="heading" tabindex="-1">{{ HOME_TITLES[user.role] }}</h1>
         <p class="muted sub">
           <template v-if="user.role === 'lender'">{{ self?.name ?? user.lenderName }}</template>
-          <template v-else-if="user.role === 'borrower'">{{ user.name }}, borrowing from {{ user.lenderName }}</template>
         </p>
       </div>
       <div v-if="user.role === 'lender'" class="row-actions">
@@ -86,11 +85,6 @@ onMounted(() => {
         </div>
         <p v-else class="muted" role="status">Loading…</p>
       </div>
-    </div>
-
-    <div v-if="user.role === 'borrower'" class="panel empty narrow">
-      <h2>Your loans are not shown here yet</h2>
-      <p>For your balance and due dates, ask {{ user.lenderName }}.</p>
     </div>
   </template>
 </template>
