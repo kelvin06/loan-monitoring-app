@@ -159,7 +159,7 @@ Every `/api/borrowers` route is lender only, on that lender's own borrowers; ano
 - **Edit:** saving what is already there writes nothing. `borrower.update` records `{"fields": [...]}`, the names of the changed fields, and no values except the old and new email when the email changed. A new email (more than letter case) ends that borrower's sessions.
 - **Reset:** ends that borrower's sessions, clears its login's lockout counter (not the source counter) and is recorded as `password.reset` on the account.
 
-**Borrower responses** contain only: the lender's name, own name, own loans, fees, down payment, schedule, derived figures, payments (date, cash, undone mark, and where an active one went) and cancel date. Of people's details, only those two names are given: no lender code, email, mobile or address. They never contain `reason`, `request_key`, `created_by` or other people's details.
+**Borrower responses** (`/api/my/*`) contain only: the lender's name, own name, own loans, fees, down payment, schedule, derived figures, payments (date, cash, undone mark, and where an active one went) and cancel date. Of people's details, only those two names are given: no lender code, email, mobile or address. (Sign-in and `/api/auth/me` also give the signed-in borrower their own email.) They never contain `reason`, `request_key`, `created_by` or other people's details.
 
 **While a lender is suspended** its borrowers can sign in, view, change their own password and sign out. Penalties keep computing because they are derived. Borrowers cannot get a password reset until reactivation.
 
