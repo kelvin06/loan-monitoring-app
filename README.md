@@ -2,7 +2,7 @@
 
 Lending records for lenders and their borrowers, in Philippine pesos. Vue web app and a TypeScript API (Hono) in one Cloudflare Worker, with a D1 (SQLite) database.
 
-So far: sign-in, sign-out and password change for the admin, lenders and borrowers, the admin's management of lenders, each lender's management of its borrowers, loan defaults and loans (create, list, ledger, cancel), payments and undoing the latest one, the lender's list of what is due, the borrower's own list of loans and view-only ledger, and the calculation engine with the totals on the admin list and on borrowers. It runs **locally only**: no Cloudflare account, login or deploy is needed.
+So far: sign-in, sign-out and password change for the admin, lenders and borrowers, the admin's management of lenders, each lender's management of its borrowers, loan defaults and loans (create, list, ledger, cancel), payments and undoing the latest one, the lender's list of what is due, the borrower's own list of loans and view-only ledger, and the calculation engine with the totals on the admin list and on borrowers. It is deployed at https://loan.lskelvin.site ([Deployment](#deployment)). Running and testing it locally needs no Cloudflare account or login.
 
 User guides: [admin](docs/guide-admin.md), [lender](docs/guide-lender.md), [borrower](docs/guide-borrower.md). Read [known issues and limits](docs/known-issues.md) before you rely on it.
 
@@ -62,7 +62,7 @@ Forgot the password, or it expired (7 days)? This gives the same admin a new tem
 node scripts/admin.mjs reset
 ```
 
-Sign in with the email, leaving the lender code empty; the app asks you to choose a password (10 to 128 characters). Both commands work on the local database only, and read the secret from `.dev.vars` (or from `APP_SECRET` if that is set in your shell; it must be the same value the app uses).
+Sign in with the email, leaving the lender code empty; the app asks you to choose a password (10 to 128 characters). Without `--remote` both commands work on the local database, and read the secret from `.dev.vars` (or from `APP_SECRET` if that is set in your shell; it must be the same value the app uses). For the deployed database see [Deployment](#deployment).
 
 ## Lenders
 
@@ -113,14 +113,27 @@ The seed rebuilds that database, with invented loans dated around today and a le
 
 Principal ₱100.00 to ₱1,000,000.00, monthly rate 0% to 20%, term 1 to 60 months, penalty 0% to 25%, up to 30 grace days and 10 fees. These are app limits, not legal limits. All rules are in [loan rules](docs/loan-rules.md).
 
-## Before any deployment
+## Deployment
 
-Do not deploy yet. [Known issues](docs/known-issues.md#before-any-deployment) lists what comes first:
+The app runs as the Cloudflare Worker `loan-app` with the D1 database `loan-app`, served only at https://loan.lskelvin.site. Both are set in `wrangler.jsonc`. To deploy, sign in with `npx wrangler login`, then, in this order:
 
-- Measure password hashing (CPU time of PBKDF2) on a real Worker. It has only run locally.
-- Measure request CPU time on a real Worker.
-- Remember that `dist/` holds a copy of `.dev.vars`.
-- Check the legal duties.
+```sh
+npx wrangler d1 migrations apply loan-app --remote
+npm run build
+npx wrangler deploy
+```
+
+The deployed secret is separate from the local one. It is set once with `npx wrangler secret put APP_SECRET` (at least 32 random characters; keep a copy, since changing it breaks every password).
+
+The owner scripts reach the deployed database with `--remote`, and need that same secret in `APP_SECRET`; they never use `.dev.vars` for it. In PowerShell:
+
+```powershell
+$env:APP_SECRET = Read-Host "APP_SECRET"
+node scripts/admin.mjs create --remote --email you@example.com
+Remove-Item Env:APP_SECRET
+```
+
+Use `reset --remote` in place of `create` for a new temporary password. What has not been measured or checked is in [known issues](docs/known-issues.md#deployment-what-is-unchecked).
 
 While a local server runs, the local database can be read without sign-in; see [known issues](docs/known-issues.md#while-a-local-server-runs-the-database-is-open-without-sign-in).
 

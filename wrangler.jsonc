@@ -1,4 +1,4 @@
-// Local only for now: no Cloudflare account, login or deploy.
+// Deployed at loan.lskelvin.site. `npm run dev` still uses a local database.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "loan-app",
@@ -6,6 +6,10 @@
   // Not newer than the runtime bundled with the test pool (see package-lock.json).
   "compatibility_date": "2026-08-01",
   "send_metrics": false,
+  // Served only on its own address: no workers.dev or preview copies.
+  "routes": [{ "pattern": "loan.lskelvin.site", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
   "assets": {
     "not_found_handling": "single-page-application",
     // Without this, a browser navigating to /api/... would get index.html.
@@ -15,8 +19,7 @@
     {
       "binding": "DB",
       "database_name": "loan-app",
-      // Placeholder. Local D1 needs no real id.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "50a02d31-ba32-4b07-8b1f-b44d1ba96e3e",
       "migrations_dir": "migrations"
     }
   ]

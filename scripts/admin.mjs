@@ -1,9 +1,10 @@
-// Creates the one admin account, or gives it a new temporary password. Local database only.
+// Creates the one admin account, or gives it a new temporary password. Local database unless --remote.
 //
 //   node scripts/admin.mjs create --email you@example.com
 //   node scripts/admin.mjs reset
 //
-// Either takes --test-run (the test run database) or --persist-to <folder> (needs APP_SECRET set).
+// Either takes --test-run (the test run database), --persist-to <folder> or --remote (the deployed
+// database). The last two need APP_SECRET set.
 // The password is printed once and only its hash is stored.
 import { parseArgs } from 'node:util'
 import {
@@ -16,12 +17,17 @@ import {
 import { query, Refused, run, target, text, write } from './lib.mjs'
 
 const usage =
-  'Use: node scripts/admin.mjs create --email <address> | reset  [--test-run | --persist-to <folder>]'
+  'Use: node scripts/admin.mjs create --email <address> | reset  [--test-run | --persist-to <folder> | --remote]'
 
 await run(async () => {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { email: { type: 'string' }, 'test-run': { type: 'boolean' }, 'persist-to': { type: 'string' } },
+    options: {
+      email: { type: 'string' },
+      'test-run': { type: 'boolean' },
+      'persist-to': { type: 'string' },
+      remote: { type: 'boolean' },
+    },
   })
   const [action, ...extra] = positionals
   if (!['create', 'reset'].includes(action) || extra.length) throw new Refused(usage)
@@ -32,7 +38,11 @@ await run(async () => {
   }
   if (action === 'reset' && email !== undefined) throw new Refused('reset keeps the admin email: leave out --email.')
 
-  const where = target({ testRun: values['test-run'], persistTo: values['persist-to'] })
+  const where = target({
+    testRun: values['test-run'],
+    persistTo: values['persist-to'],
+    remote: values.remote,
+  })
   const [admin] = query(where, "SELECT id, email FROM accounts WHERE role = 'admin'")
   if (action === 'create' && admin) throw new Refused(`There is already an admin (${admin.email}). Use: reset`)
   if (action === 'reset' && !admin) throw new Refused('There is no admin yet. Use: create --email <address>')

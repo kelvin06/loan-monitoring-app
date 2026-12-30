@@ -1,11 +1,11 @@
 # Known issues and limits
 
-The app has been run **locally only**. It has not been deployed or run on a Cloudflare account.
+The app is deployed at https://loan.lskelvin.site. It was deployed before the checks below were done.
 
-## Before any deployment
+## Deployment: what is unchecked
 
-1. **Measure password hashing on a real Worker.** PBKDF2 has only run locally and may not fit the free plan's CPU time ([data model](data-model.md#sign-in-and-passwords)). If it does not fit, the owner has to choose again.
-2. **Measure request CPU time on a real Worker.** The lender's Home, the loan lists and the admin totals work out every active loan on each request ([cost](calculation-engine.md#cost-of-the-admin-totals)). Daily row-read limits are also unchecked.
+1. **Password hashing is barely measured.** A wrong-password sign-in on the deployed Worker answered correctly, so one hash runs there. CPU time was not read, and under load it may not fit the free plan ([data model](data-model.md#sign-in-and-passwords)). If it does not fit, the owner has to choose again.
+2. **Request CPU time is unmeasured.** The lender's Home, the loan lists and the admin totals work out every active loan on each request ([cost](calculation-engine.md#cost-of-the-admin-totals)). Daily row-read limits are also unchecked.
 3. **`dist/` holds a copy of the secret.** `npm run build` and `npm run preview` copy `.dev.vars` into `dist/loan_app/`. Do not share or upload `dist/`, and delete it when you are done.
 4. **Legal duties are unchecked** (disclosure to borrowers, limits on interest, fees and penalties, data privacy). The app's limits are not legal limits ([loan rules](loan-rules.md)).
 
@@ -31,7 +31,7 @@ See [data model, "Limits of this protection"](data-model.md#limits-of-this-prote
 
 ## Not tested
 
-- Deployment, a real Cloudflare account and remote D1.
+- The full journeys of each role on the deployed site.
 - Password hashing time and request CPU time on a real Worker.
 - Two writes arriving at truly the same moment on remote D1.
 - Screen readers, browsers other than Microsoft Edge (headless), and real phones. The 390 px width was emulated.

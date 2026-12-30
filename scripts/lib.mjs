@@ -1,4 +1,4 @@
-// Shared by the owner scripts: the local database through `wrangler d1`, and the app secret.
+// Shared by the owner scripts: the database through `wrangler d1`, and the app secret.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -24,13 +24,16 @@ export function testRunSecret() {
 }
 
 /**
- * Which local database to use and which secret goes with it. There is no remote option.
+ * Which database to use and which secret goes with it.
+ * - remote: the deployed database; the secret must be given as APP_SECRET, the same value the Worker
+ *   has, so that the local secret file is never used for it.
  * - default: the dev database; the secret is APP_SECRET from the environment, else from .dev.vars.
  * - testRun: the test run database and its fake secret.
  * - persistTo: another local database folder; the secret must be given as APP_SECRET, so a throwaway
  *   database never causes the owner's secret file to be opened.
  */
-export function target({ testRun = false, persistTo } = {}) {
+export function target({ testRun = false, persistTo, remote = false } = {}) {
+  if (remote && (testRun || persistTo)) throw new Refused('Use --remote on its own.')
   if (testRun && persistTo) throw new Refused('Use --test-run or --persist-to, not both.')
   if (testRun) {
     return { config: testRunConfig, persistTo: testRunState, secret: testRunSecret(), name: 'test run database' }
@@ -38,6 +41,7 @@ export function target({ testRun = false, persistTo } = {}) {
   let secret = process.env.APP_SECRET
   if (secret === undefined) {
     if (persistTo) throw new Refused('--persist-to needs APP_SECRET set in the environment.')
+    if (remote) throw new Refused('--remote needs APP_SECRET set in the environment.')
     try {
       secret = parseEnv(readFileSync(join(root, '.dev.vars'), 'utf8')).APP_SECRET
     } catch {
@@ -45,13 +49,14 @@ export function target({ testRun = false, persistTo } = {}) {
     }
   }
   if (!isUsableSecret(secret)) throw new Refused(`APP_SECRET must have at least ${SECRET_MIN} characters.`)
+  if (remote) return { config: join(root, 'wrangler.jsonc'), remote, secret, name: 'deployed database (Cloudflare)' }
   return persistTo
     ? { config: testRunConfig, persistTo: resolve(persistTo), secret, name: resolve(persistTo) }
     : { config: join(root, 'wrangler.jsonc'), secret, name: 'local dev database (.wrangler/)' }
 }
 
 export function d1(where, ...args) {
-  const location = ['--local', '--config', where.config]
+  const location = [where.remote ? '--remote' : '--local', '--config', where.config]
   if (where.persistTo) location.push('--persist-to', where.persistTo)
   try {
     return execFileSync(process.execPath, [wrangler, 'd1', ...args, ...location], {
