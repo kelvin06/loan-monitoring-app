@@ -8,6 +8,7 @@ import AppDialog from '../components/AppDialog.vue'
 import LenderConfirmDialog, { type LenderAction } from '../components/LenderConfirmDialog.vue'
 import LenderFormDialog from '../components/LenderFormDialog.vue'
 import TemporaryPasswordDialog from '../components/TemporaryPasswordDialog.vue'
+import { calendarDate } from '../format'
 import { keepPageWhile } from '../leaveGuard'
 import { lenderFigures, putLender, type LenderRow } from '../lenderRows'
 import { lostSession } from '../lostSession'
@@ -28,6 +29,8 @@ const email = computed(() => (session.user && !session.user.mustChangePassword &
 
 /** Null until a list has been loaded. */
 const lenders = ref<LenderRow[] | null>(null)
+/** The Manila day the totals are for. */
+const asOf = ref('')
 const anyUnavailable = computed(() => !!lenders.value?.some((lender) => lender.totals === null))
 const loading = ref(false)
 const loadError = ref('')
@@ -44,6 +47,7 @@ async function load(quiet = false) {
   loading.value = false
   if (result.ok) {
     lenders.value = result.data.lenders
+    asOf.value = result.data.asOf
     loadError.value = ''
     return
   }
@@ -239,8 +243,8 @@ const statusAction = (lender: LenderSummary): LenderAction => (lender.status ===
     </ul>
     <div class="table-notes small muted">
       <p>
-        Totals are as of today in Manila. Principal outstanding is the unpaid principal of active loans. Overdue amount
-        is the unpaid principal, interest and penalties of overdue instalments.
+        Totals are as of {{ calendarDate(asOf) }} in Manila. Principal outstanding is the unpaid principal of active
+        loans. Overdue amount is the unpaid principal, interest and penalties of overdue instalments.
       </p>
       <p v-if="anyUnavailable">
         Unavailable means that lender's loans could not be calculated. It does not mean zero, and the actions still work.

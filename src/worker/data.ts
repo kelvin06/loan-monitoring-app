@@ -4,7 +4,15 @@
 // The only functions without a context are the ones that run before there is one (sign-in, lockout,
 // session lookup, sign-out).
 // The admin functions are the one place that takes a lender id; each checks ctx.role first.
-import type { Borrower, LenderSettings, LenderStatus, LenderSummary, Role } from '../shared/api'
+import type {
+  Borrower,
+  LenderSettings,
+  LenderStatus,
+  LenderSummary,
+  LoanFee,
+  LoanTermsRequest,
+  Role,
+} from '../shared/api'
 import type { PasswordHash } from './credentials.mjs'
 import type { EntryType, LoanState } from './engine/replay'
 
@@ -867,4 +875,302 @@ export function ownLender(db: D1Database, ctx: Ctx) {
     )
     .bind(ctx.accountId, ctx.lenderId)
     .first<{ name: string; code: string; status: LenderStatus; passwordResetAt: number | null }>()
+}
+
+// Loans, as their lender creates, reads and cancels them. Every statement is scoped by ctx.lenderId.
+
+/** The session that asked. A write given one happens only while it is still live. */
+export interface LiveSession {
+  tokenHash: string
+  now: number
+}
+
+/** True only while the asking session exists: ?1 token hash, ?2 account, ?3 now. */
+const liveSession = (first: number) =>
+  `EXISTS (SELECT 1 FROM sessions WHERE token_hash = ?${first} AND account_id = ?${first + 1} AND expires_at > ?${first + 2})`
+
+const TERM_COLUMNS = `l.id, l.borrower_id AS borrowerId, l.loan_amount_centavos AS loanAmountCentavos,
+  l.down_payment_centavos AS downPaymentCentavos, l.principal_centavos AS principalCentavos,
+  l.fee_total_centavos AS feeTotalCentavos, l.money_released_centavos AS moneyReleasedCentavos,
+  l.rate_bp AS rateBp, l.term_months AS termMonths, l.method, l.schedule_type AS scheduleType,
+  l.due_day_1 AS dueDay1, l.due_day_2 AS dueDay2, l.release_date AS releaseDate,
+  l.first_due_date AS firstDueDate, l.penalty_bp AS penaltyBp, l.grace_days AS graceDays`
+const FEE_COLUMNS = 'name, kind, percent_bp AS percentBp, amount_centavos AS amountCentavos'
+
+/** The stored terms of a loan, without its schedule. */
+export interface LoanTermsRow {
+  id: number
+  borrowerId: number
+  loanAmountCentavos: number
+  downPaymentCentavos: number
+  principalCentavos: number
+  feeTotalCentavos: number
+  moneyReleasedCentavos: number
+  rateBp: number
+  termMonths: number
+  method: LoanTermsRequest['method']
+  scheduleType: LoanTermsRequest['scheduleType']
+  dueDay1: number | null
+  dueDay2: number | null
+  releaseDate: string
+  firstDueDate: string
+  penaltyBp: number
+  graceDays: number
+}
+
+/** The lender's loan made with this request key, with its fees in order; null if none. */
+export async function findLoanByRequestKey(
+  db: D1Database,
+  ctx: Ctx,
+  requestKey: string,
+): Promise<{ loan: LoanTermsRow; fees: LoanFee[] } | null> {
+  const lenderId = lenderOnly(ctx)
+  const [loans, fees] = await db.batch([
+    db
+      .prepare(`SELECT ${TERM_COLUMNS} FROM loans l WHERE l.lender_id = ?1 AND l.request_key = ?2`)
+      .bind(lenderId, requestKey),
+    db
+      .prepare(
+        `SELECT ${FEE_COLUMNS} FROM loan_fees WHERE lender_id = ?1
+           AND loan_id = (SELECT id FROM loans WHERE lender_id = ?1 AND request_key = ?2) ORDER BY position`,
+      )
+      .bind(lenderId, requestKey),
+  ])
+  const loan = loans!.results[0] as LoanTermsRow | undefined
+  return loan ? { loan, fees: fees!.results as LoanFee[] } : null
+}
+
+export interface NewLoan {
+  borrowerId: number
+  requestKey: string
+  terms: Omit<LoanTermsRow, 'id' | 'borrowerId' | 'dueDay1' | 'dueDay2'>
+  dueDays: [number, number] | null
+  fees: LoanFee[]
+  instalments: { number: number; dueDate: string; principal: number; interest: number }[]
+}
+
+/**
+ * The loan, its fees, its schedule, its seal and the audit row, all or nothing. The audit row has the
+ * money terms, dates and fees, and nothing about the borrower. Answers false, writing nothing, if the
+ * session ended meanwhile (a suspension ends it). Throws when the database refuses: request key already
+ * used. `borrowerId` must already be known to be the lender's.
+ */
+export async function insertLoan(db: D1Database, ctx: Ctx, loan: NewLoan, session: LiveSession): Promise<boolean> {
+  const lenderId = lenderOnly(ctx)
+  const { terms: t, requestKey, fees, instalments, dueDays } = loan
+  const { now } = session
+  const saved = 'FROM loans l WHERE l.lender_id = ?1 AND l.request_key = ?2'
+  const audited = JSON.stringify({
+    ...t,
+    dueDays,
+    instalmentCount: instalments.length,
+    fees: fees.map(({ name, kind, percentBp, amountCentavos }) => ({ name, kind, percentBp, amountCentavos })),
+  })
+  const results = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO loans (lender_id, borrower_id, request_key, loan_amount_centavos, down_payment_centavos,
+           principal_centavos, fee_count, fee_total_centavos, money_released_centavos, rate_bp, term_months,
+           method, schedule_type, due_day_1, due_day_2, instalment_count, release_date, first_due_date,
+           penalty_bp, grace_days, created_by, created_at)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20,
+           ?22, ?23
+         WHERE ${liveSession(21)}`,
+      )
+      .bind(
+        lenderId,
+        loan.borrowerId,
+        requestKey,
+        t.loanAmountCentavos,
+        t.downPaymentCentavos,
+        t.principalCentavos,
+        fees.length,
+        t.feeTotalCentavos,
+        t.moneyReleasedCentavos,
+        t.rateBp,
+        t.termMonths,
+        t.method,
+        t.scheduleType,
+        dueDays?.[0] ?? null,
+        dueDays?.[1] ?? null,
+        instalments.length,
+        t.releaseDate,
+        t.firstDueDate,
+        t.penaltyBp,
+        t.graceDays,
+        session.tokenHash,
+        ctx.accountId,
+        now,
+      ),
+    db
+      .prepare(
+        `INSERT INTO loan_fees (lender_id, loan_id, position, name, kind, percent_bp, amount_centavos)
+         SELECT ?1, l.id, f.key + 1, f.value ->> '$.name', f.value ->> '$.kind', f.value ->> '$.percentBp',
+           f.value ->> '$.amountCentavos'
+         FROM loans l, json_each(?3) f WHERE l.lender_id = ?1 AND l.request_key = ?2`,
+      )
+      .bind(lenderId, requestKey, JSON.stringify(fees)),
+    db
+      .prepare(
+        `INSERT INTO instalments (lender_id, loan_id, number, due_date, principal_centavos, interest_centavos)
+         SELECT ?1, l.id, i.value ->> '$.number', i.value ->> '$.dueDate', i.value ->> '$.principal',
+           i.value ->> '$.interest'
+         FROM loans l, json_each(?3) i WHERE l.lender_id = ?1 AND l.request_key = ?2`,
+      )
+      .bind(lenderId, requestKey, JSON.stringify(instalments)),
+    db.prepare(`INSERT INTO loan_seals (loan_id, lender_id) SELECT l.id, ?1 ${saved}`).bind(lenderId, requestKey),
+    db
+      .prepare(
+        `INSERT INTO audit_log (at, actor_account_id, action, lender_id, record_type, record_id, new_values)
+         SELECT ?3, ?4, 'loan.create', ?1, 'loan', l.id, ?5 ${saved}`,
+      )
+      .bind(lenderId, requestKey, now, ctx.accountId, audited),
+  ])
+  return results[4]!.meta.changes > 0
+}
+
+/** A loan of the lender's list, before anything is worked out. */
+export interface LoanHead {
+  id: number
+  borrowerId: number
+  borrowerName: string
+  releaseDate: string
+  principalCentavos: number
+}
+
+/**
+ * Every loan of the lender whose borrower matches the search (as in searchBorrowers), latest release
+ * first. The status is worked out, not stored, so filtering and paging are the caller's.
+ */
+export async function listLoanHeads(db: D1Database, ctx: Ctx, search: string): Promise<LoanHead[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT l.id, l.borrower_id AS borrowerId, b.name AS borrowerName, l.release_date AS releaseDate,
+         l.principal_centavos AS principalCentavos
+       FROM loans l
+       JOIN borrowers b ON b.id = l.borrower_id AND b.lender_id = l.lender_id
+       JOIN accounts a ON a.borrower_id = b.id AND a.lender_id = l.lender_id
+       WHERE l.lender_id = ?1 AND ${MATCHES}
+       ORDER BY l.release_date DESC, l.id DESC`,
+    )
+    .bind(lenderOnly(ctx), search)
+    .all<LoanHead>()
+  return results
+}
+
+/** These loans of the lender as the engine takes them, by id. Three reads in one batch. */
+export async function readLoanStates(db: D1Database, ctx: Ctx, loanIds: number[]): Promise<Map<number, LoanState>> {
+  const lenderId = lenderOnly(ctx)
+  if (loanIds.length === 0) return new Map()
+  const theirs = `lender_id = ?1 AND loan_id IN (SELECT value FROM json_each(?2))`
+  const ids = JSON.stringify(loanIds)
+  const [loans, instalments, events] = await db.batch(
+    [
+      `SELECT ${LOAN_COLUMNS} FROM loans WHERE lender_id = ?1 AND id IN (SELECT value FROM json_each(?2))`,
+      `SELECT ${INSTALMENT_COLUMNS} FROM instalments WHERE ${theirs}`,
+      `SELECT ${EVENT_COLUMNS} FROM loan_events WHERE ${theirs}`,
+    ].map((sql) => db.prepare(sql).bind(lenderId, ids)),
+  )
+  const loaded = assembleLoans<LoanRow>({ loans: loans!, instalments: instalments!, events: events! })
+  return new Map([...loaded].map(([id, { state }]) => [id, state]))
+}
+
+/** Whether this is one of the lender's loans. */
+export async function ownLoanExists(db: D1Database, ctx: Ctx, loanId: number): Promise<boolean> {
+  const row = await db
+    .prepare('SELECT 1 FROM loans WHERE lender_id = ?1 AND id = ?2')
+    .bind(lenderOnly(ctx), loanId)
+    .first()
+  return row !== null
+}
+
+/** Everything of one loan: for the ledger and before a new entry. */
+export interface LoanRecord {
+  loan: LoanTermsRow & { borrowerName: string }
+  fees: LoanFee[]
+  state: LoanState
+  /** By entry id. */
+  reasons: Map<number, string | null>
+}
+
+/** One of the lender's loans, read in one batch so that it is of one moment; null if not the lender's. */
+export async function readLoan(db: D1Database, ctx: Ctx, loanId: number): Promise<LoanRecord | null> {
+  const lenderId = lenderOnly(ctx)
+  const theirs = 'lender_id = ?1 AND loan_id = ?2'
+  const [loans, fees, instalments, events] = await db.batch(
+    [
+      `SELECT ${TERM_COLUMNS}, b.name AS borrowerName, l.instalment_count AS instalmentCount
+       FROM loans l JOIN borrowers b ON b.id = l.borrower_id AND b.lender_id = l.lender_id
+       WHERE l.lender_id = ?1 AND l.id = ?2`,
+      `SELECT ${FEE_COLUMNS} FROM loan_fees WHERE ${theirs} ORDER BY position`,
+      `SELECT ${INSTALMENT_COLUMNS} FROM instalments WHERE ${theirs} ORDER BY number`,
+      `SELECT ${EVENT_COLUMNS}, reason FROM loan_events WHERE ${theirs} ORDER BY seq`,
+    ].map((sql) => db.prepare(sql).bind(lenderId, loanId)),
+  )
+  const found = loans!.results[0] as (LoanRecord['loan'] & { instalmentCount: number }) | undefined
+  if (!found) return null
+  const { instalmentCount, ...loan } = found
+  const row: LoanRow = {
+    id: loan.id,
+    principal_centavos: loan.principalCentavos,
+    instalment_count: instalmentCount,
+    release_date: loan.releaseDate,
+    penalty_bp: loan.penaltyBp,
+    grace_days: loan.graceDays,
+  }
+  const assembled = assembleLoans<LoanRow>({
+    loans: { ...loans!, results: [row] },
+    instalments: instalments!,
+    events: events!,
+  })
+  return {
+    loan,
+    fees: fees!.results as LoanFee[],
+    state: assembled.get(loan.id)!.state,
+    reasons: new Map((events!.results as { id: number; reason: string | null }[]).map((e) => [e.id, e.reason])),
+  }
+}
+
+/** The loan and type of the lender's entry made with this request key. */
+export function findEventByRequestKey(
+  db: D1Database,
+  ctx: Ctx,
+  requestKey: string,
+): Promise<{ loanId: number; type: EntryType } | null> {
+  return db
+    .prepare('SELECT loan_id AS loanId, type FROM loan_events WHERE lender_id = ?1 AND request_key = ?2')
+    .bind(lenderOnly(ctx), requestKey)
+    .first<{ loanId: number; type: EntryType }>()
+}
+
+/**
+ * The cancel entry and its audit row, which has the date and no reason text. `seq` is the highest
+ * number the caller read plus one, bound as a value, so that the database refuses it if another entry
+ * has landed since. Answers false, writing nothing, if the session ended meanwhile.
+ */
+export async function insertCancel(
+  db: D1Database,
+  ctx: Ctx,
+  cancel: { loanId: number; seq: number; date: string; reason: string; requestKey: string },
+  session: LiveSession,
+): Promise<boolean> {
+  const lenderId = lenderOnly(ctx)
+  const { loanId, seq, date, reason, requestKey } = cancel
+  const results = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO loan_events (lender_id, loan_id, seq, type, event_date, reason, request_key, created_by,
+           created_at)
+         SELECT ?1, ?2, ?3, 'cancel', ?4, ?5, ?6, ?8, ?9 WHERE ${liveSession(7)}`,
+      )
+      .bind(lenderId, loanId, seq, date, reason, requestKey, session.tokenHash, ctx.accountId, session.now),
+    db
+      .prepare(
+        `INSERT INTO audit_log (at, actor_account_id, action, lender_id, record_type, record_id, new_values)
+         SELECT ?6, ?5, 'loan.cancel', lender_id, 'loan', loan_id, json_object('date', event_date)
+         FROM loan_events WHERE lender_id = ?1 AND loan_id = ?2 AND request_key = ?3 AND ${liveSession(4)}`,
+      )
+      .bind(lenderId, loanId, requestKey, session.tokenHash, ctx.accountId, session.now),
+  ])
+  return results[0]!.meta.changes > 0
 }

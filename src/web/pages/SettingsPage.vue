@@ -1,16 +1,16 @@
 <!-- The lender's loan defaults: view and save. Nothing is filled in before the first save. -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import type { LenderSettings } from '../../shared/api'
-import { FEES_MAX } from '../../shared/settings'
 import { getSettings, saveSettings } from '../api'
-import AppDialog from '../components/AppDialog.vue'
+import DiscardDialog from '../components/DiscardDialog.vue'
+import FeeRows from '../components/FeeRows.vue'
 import FormField from '../components/FormField.vue'
 import { askBeforeLeaving, keepPageWhile } from '../leaveGuard'
 import { lostSession } from '../lostSession'
 import { showToast } from '../session'
-import { checkSettings, feeRow, formFrom, settingsFailure, typed, type SettingsErrors, type SettingsForm } from '../settingsForm'
+import { checkSettings, formFrom, settingsFailure, typed, type SettingsErrors, type SettingsForm } from '../settingsForm'
 
 const router = useRouter()
 const heading = useTemplateRef<HTMLElement>('heading')
@@ -27,26 +27,11 @@ const saving = ref(false)
 const failure = ref('')
 const errors = ref<SettingsErrors>({ fees: {} })
 
-const full = computed(() => (form.value?.fees.length ?? 0) >= FEES_MAX)
-
 keepPageWhile(() => saving.value)
 const { asking, keep, discard } = askBeforeLeaving(
   () => !!form.value && typed(form.value) !== stored.value,
   () => saving.value,
 )
-
-// Where focus was when the question came up: noted before the dialog is drawn and takes it.
-let asker: HTMLElement | null = null
-watch(asking, (now) => {
-  if (now) asker = document.activeElement as HTMLElement | null
-})
-
-async function keepEditing() {
-  keep()
-  await nextTick()
-  if (asker?.isConnected && asker !== document.body) asker.focus()
-  else heading.value?.focus()
-}
 
 function show(settings: LenderSettings | null) {
   form.value = formFrom(settings, form.value?.fees)
@@ -76,11 +61,6 @@ async function retry() {
 
 onMounted(load)
 
-async function focusOn(selector: string) {
-  await nextTick()
-  formElement.value?.querySelector<HTMLElement>(selector)?.focus()
-}
-
 async function focusProblem() {
   await nextTick()
   const root = formElement.value
@@ -90,21 +70,6 @@ async function focusProblem() {
 
 function clearFeeErrors() {
   errors.value = { ...errors.value, fees: {}, list: undefined }
-}
-
-function addFee() {
-  if (saving.value || !form.value || full.value) return
-  const row = feeRow()
-  form.value.fees.push(row)
-  clearFeeErrors()
-  void focusOn(`#fee-name-${row.key}`)
-}
-
-function removeFee(index: number) {
-  if (saving.value || !form.value) return
-  form.value.fees.splice(index, 1)
-  clearFeeErrors()
-  void focusOn('#add-fee')
 }
 
 async function submit() {
@@ -135,7 +100,7 @@ async function submit() {
 <template>
   <div class="head-title">
     <h1 ref="heading" tabindex="-1">Settings</h1>
-    <p class="muted sub">Defaults for new loans. You will be able to change them on each loan. Saved loans never change.</p>
+    <p class="muted sub">Defaults for new loans. You can change them on each loan. Saved loans never change.</p>
   </div>
 
   <div v-if="loadError && !form" class="note err narrow">
@@ -217,67 +182,7 @@ async function submit() {
 
       <fieldset class="formset">
         <legend>Fees</legend>
-        <div>
-          <p v-if="!form.fees.length" class="muted form-note">No fees.</p>
-          <div v-for="(fee, index) in form.fees" :key="fee.key" class="fee-row">
-            <div :class="{ invalid: errors.fees[fee.key]?.name }">
-              <label class="fee-lab" :for="`fee-name-${fee.key}`">Name</label>
-              <div class="control">
-                <input
-                  :id="`fee-name-${fee.key}`"
-                  v-model="fee.name"
-                  :aria-label="`Fee ${index + 1} name`"
-                  aria-required="true"
-                  :aria-invalid="errors.fees[fee.key]?.name ? true : undefined"
-                  :aria-describedby="errors.fees[fee.key]?.name ? `fee-name-${fee.key}-error` : undefined"
-                  autocomplete="off"
-                  :readonly="saving"
-                />
-              </div>
-            </div>
-            <div>
-              <label class="fee-lab" :for="`fee-kind-${fee.key}`">Type</label>
-              <div class="control">
-                <select :id="`fee-kind-${fee.key}`" v-model="fee.kind" :aria-label="`Fee ${index + 1} type`" :disabled="saving">
-                  <option value="fixed">Fixed (₱)</option>
-                  <option value="percent">% of principal</option>
-                </select>
-              </div>
-            </div>
-            <div :class="{ invalid: errors.fees[fee.key]?.value }">
-              <label class="fee-lab" :for="`fee-value-${fee.key}`">Amount or %</label>
-              <div class="control money-in">
-                <input
-                  :id="`fee-value-${fee.key}`"
-                  v-model="fee.value"
-                  :aria-label="`Fee ${index + 1} amount or %`"
-                  aria-required="true"
-                  :aria-invalid="errors.fees[fee.key]?.value ? true : undefined"
-                  :aria-describedby="errors.fees[fee.key]?.value ? `fee-value-${fee.key}-error` : undefined"
-                  inputmode="decimal"
-                  autocomplete="off"
-                  :readonly="saving"
-                />
-              </div>
-            </div>
-            <button type="button" class="btn small" :aria-disabled="saving" @click="removeFee(index)">
-              Remove<span class="sr"> fee {{ index + 1 }}</span>
-            </button>
-            <div v-if="errors.fees[fee.key]" class="fee-errors">
-              <p v-if="errors.fees[fee.key]?.name" :id="`fee-name-${fee.key}-error`" class="error">
-                {{ errors.fees[fee.key]?.name }}
-              </p>
-              <p v-if="errors.fees[fee.key]?.value" :id="`fee-value-${fee.key}-error`" class="error">
-                {{ errors.fees[fee.key]?.value }}
-              </p>
-            </div>
-          </div>
-          <p v-if="errors.list" class="error form-note" role="alert" tabindex="-1" data-problem>{{ errors.list }}</p>
-          <button id="add-fee" type="button" class="btn small" :disabled="full" :aria-disabled="saving" @click="addFee">
-            Add fee
-          </button>
-          <p class="hint">Up to {{ FEES_MAX }} fees.</p>
-        </div>
+        <FeeRows v-model:rows="form.fees" :errors="errors" :saving="saving" @changed="clearFeeErrors" />
       </fieldset>
 
       <div class="form-actions">
@@ -286,11 +191,7 @@ async function submit() {
     </form>
   </template>
 
-  <AppDialog v-if="asking" title="Discard changes?" @close="keepEditing">
-    <p>Your changes to these settings have not been saved.</p>
-    <div class="form-actions end">
-      <button type="button" class="btn" data-autofocus @click="keepEditing">Keep editing</button>
-      <button type="button" class="btn danger" @click="discard">Discard changes</button>
-    </div>
-  </AppDialog>
+  <DiscardDialog v-if="asking" @keep="keep" @discard="discard">
+    Your changes to these settings have not been saved.
+  </DiscardDialog>
 </template>

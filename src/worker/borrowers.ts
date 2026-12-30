@@ -89,6 +89,7 @@ export async function listBorrowers(
   for (const loan of loans) figures.get(loan.borrowerId)!.push(figuresOf(loan, input.today))
 
   return done({
+    asOf: input.today,
     borrowers: found.borrowers.map(({ id, name, email, mobile }) => ({
       id,
       name,
@@ -119,7 +120,7 @@ export async function viewBorrower(
       figures: figuresOf(loan, today),
     }))
     .sort((a, b) => (a.releaseDate < b.releaseDate ? 1 : a.releaseDate > b.releaseDate ? -1 : b.id - a.id))
-  return done({ borrower, totalOwedCentavos: totalOwedOf(loans.map((loan) => loan.figures)), loans })
+  return done({ asOf: today, borrower, totalOwedCentavos: totalOwedOf(loans.map((loan) => loan.figures)), loans })
 }
 
 /**

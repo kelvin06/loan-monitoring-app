@@ -70,6 +70,7 @@ function skipToContent() {
       <nav v-if="lenderNav" class="nav" aria-label="Main">
         <RouterLink :to="{ name: 'lender' }" :aria-current="current('lender', '/home')">Home</RouterLink>
         <RouterLink :to="{ name: 'borrowers' }" :aria-current="current('borrowers', '/borrowers')">Borrowers</RouterLink>
+        <RouterLink :to="{ name: 'loans' }" :aria-current="current('loans', '/loans')">Loans</RouterLink>
         <RouterLink :to="{ name: 'settings' }" :aria-current="current('settings', '/settings')">Settings</RouterLink>
       </nav>
       <div v-if="session.user" class="who">

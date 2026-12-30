@@ -3,6 +3,7 @@ import { reactive } from 'vue'
 import type { SessionUser } from '../shared/api'
 import { getMe } from './api'
 import { forgetBorrowerSearch } from './borrowerList'
+import { forgetLoanSearch } from './loanViews'
 
 export const session = reactive({
   /** `error`: the Worker could not say whether anyone is signed in. */
@@ -54,6 +55,7 @@ export function signedOut(notice = '') {
   session.signInNotice = notice
   session.toast = ''
   forgetBorrowerSearch()
+  forgetLoanSearch()
 }
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined

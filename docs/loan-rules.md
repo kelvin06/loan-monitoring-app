@@ -83,7 +83,7 @@ Edits are logged, and no borrower record or lender is ever removed. Sign-in and 
 | Term | 1 to 60 whole months | |
 | Interest method | Flat or diminishing | Chosen per loan (3) |
 | Schedule | Monthly or semi-monthly | (4) |
-| Release date | Required; today or earlier | A future date is refused. A past date is allowed with a warning |
+| Release date | Required; today or earlier, at most 5 years back | A future date is refused. A past date is allowed with a warning. The same day 5 years before today (Manila) is the oldest; from 29 Feb that is 28 Feb |
 | First due date | After the release date and at most 60 days after it | Chosen by the lender |
 | Semi-monthly due days | Two different days of the month | See due dates |
 | Penalty | 0.00% to 25.00% (0-2500 bp) | Set by the lender (5) |

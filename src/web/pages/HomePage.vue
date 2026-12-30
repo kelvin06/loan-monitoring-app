@@ -1,4 +1,4 @@
-<!-- The lender's and the borrower's home. Placeholders until loans are built. -->
+<!-- The lender's and the borrower's home. Due and overdue payments, and the borrower's loans, are not built yet. -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
@@ -54,7 +54,10 @@ onMounted(() => {
           <template v-else-if="user.role === 'borrower'">{{ user.name }}, borrowing from {{ user.lenderName }}</template>
         </p>
       </div>
-      <RouterLink v-if="user.role === 'lender'" class="btn primary" :to="{ name: 'borrower-add' }">Add borrower</RouterLink>
+      <div v-if="user.role === 'lender'" class="row-actions">
+        <RouterLink class="btn" :to="{ name: 'borrower-add' }">Add borrower</RouterLink>
+        <RouterLink class="btn primary" :to="{ name: 'loan-new' }">New loan</RouterLink>
+      </div>
     </div>
 
     <div v-if="user.role === 'lender'" class="panel narrow">
@@ -84,10 +87,10 @@ onMounted(() => {
 
     <div class="panel empty narrow">
       <template v-if="user.role === 'lender'">
-        <h2>Loans are not built yet</h2>
+        <h2>Due and overdue payments are not shown here yet</h2>
         <p>
-          Creating loans and recording payments come in a later version. You can add and manage
-          <RouterLink :to="{ name: 'borrowers' }">your borrowers</RouterLink> now.
+          They come in a later version, with recording payments. Until then, see
+          <RouterLink :to="{ name: 'loans' }">your loans</RouterLink> for what is owed and what is next due.
         </p>
       </template>
       <template v-else-if="user.role === 'borrower'">

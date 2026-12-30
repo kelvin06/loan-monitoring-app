@@ -34,6 +34,14 @@
 // Lender only (same refusals). The lender is always the signed-in one.
 //   GET  /api/settings                                             -> SettingsResponse
 //   POST /api/settings                      SaveSettingsRequest    -> SaveSettingsResponse
+//
+// Lender only (same refusals). The lender is always the signed-in one.
+//   POST /api/borrowers/:id/loans/preview   LoanTermsRequest       -> LoanPreviewResponse  (writes nothing)
+//   POST /api/borrowers/:id/loans           CreateLoanRequest      -> CreateLoanResponse
+//   POST /api/loans/search                  SearchLoansRequest     -> LoanListResponse
+//   GET  /api/loans/:id                                            -> LoanLedgerResponse
+//   POST /api/loans/:id/cancel              CancelLoanRequest      -> LoanLedgerResponse
+// A borrower or loan id that is not the lender's own answers 404 `not_found`, whatever the body.
 
 export interface HealthResponse {
   ok: true
@@ -103,6 +111,8 @@ export interface LenderListItem extends LenderSummary {
 
 /** Ordered by name, ignoring case. */
 export interface LenderListResponse {
+  /** The Manila day the totals are worked out for, YYYY-MM-DD. */
+  asOf: string
   lenders: LenderListItem[]
 }
 
@@ -184,6 +194,8 @@ export interface BorrowerListItem {
 
 /** Ordered by name, ignoring case, then by id. */
 export interface BorrowerListResponse {
+  /** The Manila day the totals are worked out for, YYYY-MM-DD. */
+  asOf: string
   borrowers: BorrowerListItem[]
   /** Borrowers matching the search, on all pages. */
   total: number
@@ -204,6 +216,8 @@ export interface BorrowerLoan {
 }
 
 export interface BorrowerDetailResponse {
+  /** The Manila day the figures are worked out for, YYYY-MM-DD. */
+  asOf: string
   borrower: Borrower
   /** As in the list. */
   totalOwedCentavos: number | null
@@ -287,6 +301,213 @@ export interface SaveSettingsResponse {
   settings: LenderSettings
 }
 
+export type ScheduleType = 'monthly' | 'semi_monthly'
+
+/**
+ * The terms of a new loan. Money is whole centavos and percentages whole basis points. The amounts of
+ * the schedule are never sent: the server computes them.
+ */
+export interface LoanTermsRequest {
+  loanAmountCentavos: number
+  downPaymentCentavos: number
+  /** Monthly: 0 to 2000. */
+  rateBp: number
+  /** 1 to 60. */
+  termMonths: number
+  method: InterestMethod
+  scheduleType: ScheduleType
+  /** Semi-monthly: two days of the month, in either order. Monthly: null or left out. */
+  dueDays?: [number, number] | null
+  /** YYYY-MM-DD: today (Manila) or earlier, at most 5 years back. */
+  releaseDate: string
+  /** YYYY-MM-DD: 1 to 60 days after the release date. */
+  firstDueDate: string
+  penaltyBp: number
+  graceDays: number
+  /** As in the settings: at most 10. */
+  fees: SettingFee[]
+}
+
+export interface LoanFee {
+  name: string
+  kind: 'fixed' | 'percent'
+  /** null for a fixed fee. */
+  percentBp: number | null
+  /** What the fee comes to on this loan. */
+  amountCentavos: number
+}
+
+export interface ScheduleRow {
+  number: number
+  dueDate: string
+  principalCentavos: number
+  interestCentavos: number
+  totalCentavos: number
+  /** Principal left in the schedule after this instalment. Payments do not change it. */
+  balanceCentavos: number
+}
+
+export interface LoanPreviewResponse {
+  asOf: string
+  borrower: { id: number; name: string }
+  preview: {
+    principalCentavos: number
+    fees: LoanFee[]
+    feeTotalCentavos: number
+    moneyReleasedCentavos: number
+    instalmentCount: number
+    totalInterestCentavos: number
+    /** Principal plus interest. */
+    totalToPayCentavos: number
+    /** Smaller day first; null for monthly. */
+    dueDays: [number, number] | null
+    /** Warn before saving. */
+    releaseIsPast: boolean
+    instalments: ScheduleRow[]
+  }
+}
+
+export interface CreateLoanRequest extends LoanTermsRequest {
+  /** One per form, resent on retry: 8 to 64 printable ASCII characters. */
+  requestKey: string
+}
+
+/**
+ * `alreadyCreated`: the requestKey made this same loan before, and nothing was written now. The same
+ * key with other terms or another borrower answers 409 `request_key_conflict` with `error.loanId`.
+ */
+export interface CreateLoanResponse {
+  loanId: number
+  alreadyCreated: boolean
+}
+
+/** The oldest instalment with anything unpaid. */
+export interface NextDue {
+  number: number
+  dueDate: string
+  /** What is unpaid on it, penalty included. */
+  amountCentavos: number
+}
+
+export interface SearchLoansRequest {
+  /** Part of the borrower's name or email, as for SearchBorrowersRequest. */
+  search?: string
+  /** Leave out or send '' for every loan. */
+  status?: LoanStatus | ''
+  page?: number
+}
+
+export interface LoanListItem {
+  id: number
+  borrowerId: number
+  borrowerName: string
+  releaseDate: string
+  principalCentavos: number
+  /**
+   * null when this loan cannot be calculated; such a loan is listed only when no status is asked for.
+   * A cancelled loan owes 0 and has no next due.
+   */
+  figures: { status: LoanStatus; totalOwedCentavos: number; overdueCentavos: number; nextDue: NextDue | null } | null
+}
+
+/** Latest release first, then latest saved. */
+export interface LoanListResponse {
+  asOf: string
+  loans: LoanListItem[]
+  /** Loans matching the search and status, on all pages. */
+  total: number
+  page: number
+  /** 50. */
+  pageSize: number
+}
+
+export type InstalmentStatus = 'paid' | 'overdue' | 'due_today' | 'partial' | 'upcoming'
+
+export interface LedgerInstalment extends ScheduleRow {
+  /** null when the loan cannot be calculated. */
+  state: {
+    /** Penalty charged, paid or not. */
+    penaltyCentavos: number
+    unpaidPenaltyCentavos: number
+    unpaidInterestCentavos: number
+    unpaidPrincipalCentavos: number
+    unpaidCentavos: number
+    /** null on a cancelled loan. */
+    status: InstalmentStatus | null
+  } | null
+}
+
+/** How much of an entry went to one instalment. */
+export interface LedgerShare {
+  number: number
+  penaltyCentavos: number
+  interestCentavos: number
+  principalCentavos: number
+}
+
+export interface LedgerEntry {
+  id: number
+  type: 'payment' | 'payoff' | 'reversal' | 'cancel'
+  date: string
+  cashCentavos: number
+  discountCentavos: number
+  reason: string | null
+  /** The entry a reversal undoes; null otherwise. */
+  reversesEntryId: number | null
+  /** A payment or payoff that a reversal has undone. */
+  reversed: boolean
+  /** Only on an active payment or payoff of a loan that can be calculated. */
+  allocation: { cash: LedgerShare[]; discount: LedgerShare[] } | null
+}
+
+export interface LoanLedgerResponse {
+  asOf: string
+  loan: {
+    id: number
+    borrower: { id: number; name: string }
+    loanAmountCentavos: number
+    downPaymentCentavos: number
+    principalCentavos: number
+    feeTotalCentavos: number
+    moneyReleasedCentavos: number
+    totalInterestCentavos: number
+    rateBp: number
+    termMonths: number
+    method: InterestMethod
+    scheduleType: ScheduleType
+    dueDays: [number, number] | null
+    releaseDate: string
+    firstDueDate: string
+    penaltyBp: number
+    graceDays: number
+    fees: LoanFee[]
+  }
+  /** null when the loan cannot be calculated: show the terms and schedule with "figures unavailable". */
+  figures: {
+    status: LoanStatus
+    totalOwedCentavos: number
+    overdueCentavos: number
+    unpaidPrincipalCentavos: number
+    unpaidInterestCentavos: number
+    unpaidPenaltyCentavos: number
+    nextDue: NextDue | null
+  } | null
+  instalments: LedgerInstalment[]
+  /** In the order they were entered. */
+  entries: LedgerEntry[]
+  /** Also given when figures is null. */
+  cancellation: { date: string; reason: string } | null
+  /** Offer "Cancel loan": not cancelled, no active payment, and the loan can be calculated. */
+  canCancel: boolean
+}
+
+export interface CancelLoanRequest {
+  /** 1 to 500 code points after trimming, something visible; line breaks allowed (shared/loans.ts). */
+  reason: string
+  /** One per confirmation, resent on retry. */
+  requestKey: string
+}
+
 export type ApiErrorCode =
   | 'invalid_request' // 400: missing or wrongly typed fields, not JSON
   | 'invalid_method' // 400: settings interest method
@@ -298,6 +519,25 @@ export type ApiErrorCode =
   | 'duplicate_fee_name' // 400: two fees with one name; the message says which fee
   | 'invalid_fee_amount' // 400: a fixed fee's amount; the message says which fee
   | 'invalid_fee_percent' // 400: a percent fee's percent; the message says which fee
+  | 'invalid_loan_amount' // 400: new loan, this and the codes down to negative_interest
+  | 'invalid_down_payment'
+  | 'invalid_principal'
+  | 'invalid_term'
+  | 'invalid_schedule_type'
+  | 'invalid_fee'
+  | 'fees_too_high'
+  | 'invalid_date'
+  | 'release_in_future'
+  | 'release_too_old'
+  | 'first_due_out_of_range'
+  | 'invalid_due_days'
+  | 'first_due_not_due_day'
+  | 'principal_part_not_positive'
+  | 'negative_interest'
+  | 'invalid_reason' // 400: cancel reason
+  | 'loan_cancelled' // 409: already cancelled
+  | 'loan_has_payments' // 409: cancel with an active payment or payoff
+  | 'request_key_conflict' // 409: the requestKey belongs to something else
   | 'invalid_name' // 400: lender or borrower name
   | 'invalid_email' // 400: lender or borrower email
   | 'invalid_mobile' // 400: borrower mobile number
@@ -326,5 +566,7 @@ export interface ApiErrorBody {
   error: {
     code: ApiErrorCode
     message: string
+    /** With `request_key_conflict` only: the lender's loan that used the key. */
+    loanId?: number
   }
 }

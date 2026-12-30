@@ -1,6 +1,12 @@
 <!-- A modal dialog. It is open for as long as it is mounted. The backdrop never closes it. -->
+<script lang="ts">
+// The open dialogs in the order they opened. A question can open on top of another dialog, and only
+// the top one may answer the keys.
+const stack: HTMLDialogElement[] = []
+</script>
+
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, useTemplateRef } from 'vue'
+import { onBeforeUnmount, onMounted, useId, useTemplateRef } from 'vue'
 
 const props = defineProps<{
   title: string
@@ -10,6 +16,7 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
+const titleId = useId()
 let leaving = false
 
 const focusable = () =>
@@ -19,6 +26,7 @@ const focusable = () =>
 
 // On the document, because a click on the backdrop can leave focus outside the dialog.
 function keydown(event: KeyboardEvent) {
+  if (stack[stack.length - 1] !== dialog.value) return
   if (event.key === 'Escape') {
     // Stopping the key also stops the browser's own closing, which a second Escape would force.
     event.preventDefault()
@@ -56,20 +64,22 @@ function closed() {
 onMounted(() => {
   document.addEventListener('keydown', keydown)
   dialog.value!.showModal()
+  stack.push(dialog.value!)
   ;(dialog.value!.querySelector<HTMLElement>('[data-autofocus]') ?? focusable()[0])?.focus()
 })
 
 onBeforeUnmount(() => {
   leaving = true
+  stack.splice(stack.indexOf(dialog.value!), 1)
   document.removeEventListener('keydown', keydown)
   dialog.value?.close()
 })
 </script>
 
 <template>
-  <dialog ref="dialog" aria-labelledby="dialog-title" @cancel="cancel" @close="closed">
+  <dialog ref="dialog" :aria-labelledby="titleId" @cancel="cancel" @close="closed">
     <div class="dlg">
-      <h2 id="dialog-title">{{ title }}</h2>
+      <h2 :id="titleId">{{ title }}</h2>
       <slot />
     </div>
   </dialog>
