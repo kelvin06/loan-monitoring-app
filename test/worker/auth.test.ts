@@ -753,6 +753,12 @@ describe('every route, as every caller', () => {
     'GET /api/borrowers/:id': { expect: ownerOnly },
     'POST /api/borrowers/:id/update': { body: person, expect: ownerOnly },
     'POST /api/borrowers/:id/reset-password': { expect: ownerOnly },
+    // Each lender reads and saves its own.
+    'GET /api/settings': { expect: bothLenders },
+    'POST /api/settings': {
+      body: { method: 'flat', rateBp: 500, penaltyBp: 500, graceDays: 3, fees: [] },
+      expect: bothLenders,
+    },
   }
 
   // Hono registers middleware, the 405 answers and app.all() alike as ALL, so those are counted one by
@@ -778,6 +784,7 @@ describe('every route, as every caller', () => {
     'ALL /api/borrowers/:id', // 405
     'ALL /api/borrowers/:id/update', // 405
     'ALL /api/borrowers/:id/reset-password', // 405
+    'ALL /api/settings', // 405
   ]
 
   const unlisted = (routes: { method: string; path: string }[]) => {

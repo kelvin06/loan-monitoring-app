@@ -108,6 +108,15 @@ await run(async () => {
     )
   }
 
+  // Demo Lending has saved settings; the other lenders have never saved any.
+  statements.push(
+    `INSERT INTO lender_settings (lender_id, method, rate_bp, penalty_bp, grace_days)
+     VALUES (${lenderId('DEMA23')}, 'diminishing', 350, 500, 3)`,
+    `INSERT INTO lender_setting_fees (lender_id, position, name, kind, amount_centavos, percent_bp)
+     VALUES (${lenderId('DEMA23')}, 1, 'Processing fee', 'percent', NULL, 250),
+       (${lenderId('DEMA23')}, 2, 'Document fee', 'fixed', 15000, NULL)`,
+  )
+
   // So that one lender has a "last reset" to show.
   statements.push(
     `UPDATE accounts SET password_reset_at = ${now - 3 * 24 * 60 * 60}

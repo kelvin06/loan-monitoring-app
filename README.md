@@ -61,6 +61,10 @@ The admin adds, edits, suspends and reactivates lenders and issues them new temp
 
 A lender adds, finds, views and edits its own borrowers (name, email, mobile, optional address) and issues them new temporary passwords; borrowers are never deleted. A temporary password is shown once, when the borrower is added or the password reset. The borrower signs in with the lender's code, their email and that password. The list searches by name or email, 50 to a page, with what each borrower owes; a search term is never put in a web address. A borrower's page lists their loans, to read only. Changing a borrower's email (more than upper or lower case) signs them out.
 
+## Settings
+
+A lender saves its loan defaults: interest method, monthly rate, penalty percent, grace days and up to 10 named fees (a fixed amount or a percent of the principal). Nothing is assumed before the first save. They will prefill new loans and never change saved ones.
+
 ## Sign-in rules
 
 - Borrowers type their lender's code, email and password. Lenders and the admin leave the code empty.

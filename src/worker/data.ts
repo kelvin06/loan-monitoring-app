@@ -4,7 +4,7 @@
 // The only functions without a context are the ones that run before there is one (sign-in, lockout,
 // session lookup, sign-out).
 // The admin functions are the one place that takes a lender id; each checks ctx.role first.
-import type { Borrower, LenderStatus, LenderSummary, Role } from '../shared/api'
+import type { Borrower, LenderSettings, LenderStatus, LenderSummary, Role } from '../shared/api'
 import type { PasswordHash } from './credentials.mjs'
 import type { EntryType, LoanState } from './engine/replay'
 
@@ -784,6 +784,77 @@ export async function resetBorrowerPassword(
       .bind(borrowerId, lenderId, password.hash, now, ctx.accountId),
     db.prepare(`DELETE FROM sign_in_throttle WHERE kind = 'account' AND key_hash = ?1`).bind(reset.lockoutKey),
   ])
+}
+
+// A lender's loan defaults. Every statement is scoped by ctx.lenderId.
+
+/**
+ * The stored settings of lender ?1 as one JSON text, or NULL if never saved. Its keys and their order
+ * are those of LenderSettings as JSON.stringify writes it, so equal settings are equal texts.
+ */
+const STORED_SETTINGS = `(SELECT json_object('method', s.method, 'rateBp', s.rate_bp, 'penaltyBp', s.penalty_bp,
+    'graceDays', s.grace_days, 'fees', json((
+      SELECT json_group_array(json(CASE kind
+          WHEN 'fixed' THEN json_object('name', name, 'kind', kind, 'amountCentavos', amount_centavos)
+          ELSE json_object('name', name, 'kind', kind, 'percentBp', percent_bp) END))
+      FROM (SELECT * FROM lender_setting_fees WHERE lender_id = ?1 ORDER BY position))))
+  FROM lender_settings s WHERE s.lender_id = ?1)`
+
+/** The lender's settings, or null if never saved. One statement, so head and fees are of one moment. */
+export async function readSettings(db: D1Database, ctx: Ctx): Promise<LenderSettings | null> {
+  const row = await db
+    .prepare(`SELECT ${STORED_SETTINGS} AS settings`)
+    .bind(lenderOnly(ctx))
+    .first<{ settings: string | null }>()
+  return row?.settings ? (JSON.parse(row.settings) as LenderSettings) : null
+}
+
+/**
+ * Replaces the lender's settings in one batch. The audit row (full old and new values) and the change of
+ * `updated_at` happen only if something differs from what is stored, compared inside the batch, so the
+ * same form sent twice is recorded once. Writes nothing and answers false if the lender is suspended.
+ * `settings` must be cleaned, with the keys in the order of STORED_SETTINGS.
+ */
+export async function writeSettings(
+  db: D1Database,
+  ctx: Ctx,
+  settings: LenderSettings,
+  now: number,
+): Promise<boolean> {
+  const lenderId = lenderOnly(ctx)
+  const next = JSON.stringify(settings)
+  const active = `EXISTS (SELECT 1 FROM lenders WHERE id = ?1 AND status = 'active')`
+  const results = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO audit_log (at, actor_account_id, action, lender_id, record_type, record_id,
+           old_values, new_values)
+         SELECT ?3, ?4, 'settings.save', ?1, 'settings', ?1, ${STORED_SETTINGS}, ?2
+         WHERE ${active} AND ${STORED_SETTINGS} IS NOT ?2`,
+      )
+      .bind(lenderId, next, now, ctx.accountId),
+    // Before the fees are replaced, so that the comparison still sees the old ones.
+    db
+      .prepare(
+        `INSERT INTO lender_settings (lender_id, method, rate_bp, penalty_bp, grace_days, updated_at)
+         SELECT ?1, ?2 ->> '$.method', ?2 ->> '$.rateBp', ?2 ->> '$.penaltyBp', ?2 ->> '$.graceDays', ?3
+         WHERE ${active} AND ${STORED_SETTINGS} IS NOT ?2
+         ON CONFLICT (lender_id) DO UPDATE SET method = excluded.method, rate_bp = excluded.rate_bp,
+           penalty_bp = excluded.penalty_bp, grace_days = excluded.grace_days, updated_at = excluded.updated_at`,
+      )
+      .bind(lenderId, next, now),
+    db.prepare(`DELETE FROM lender_setting_fees WHERE lender_id = ?1 AND ${active}`).bind(lenderId),
+    db
+      .prepare(
+        `INSERT INTO lender_setting_fees (lender_id, position, name, kind, amount_centavos, percent_bp)
+         SELECT ?1, key + 1, value ->> '$.name', value ->> '$.kind', value ->> '$.amountCentavos',
+           value ->> '$.percentBp'
+         FROM json_each(?2, '$.fees') WHERE ${active}`,
+      )
+      .bind(lenderId, next),
+    db.prepare(`SELECT 1 WHERE ${active}`).bind(lenderId),
+  ])
+  return results[4]!.results.length > 0
 }
 
 /** The signed-in lender's own record. */
