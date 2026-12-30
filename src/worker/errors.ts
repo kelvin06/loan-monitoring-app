@@ -26,7 +26,8 @@ const errors: Record<ApiErrorCode, { status: ContentfulStatusCode; message: stri
   internal_error: { status: 500, message: 'Something went wrong.' },
 }
 
-export function apiError(c: Context, code: ApiErrorCode): Response {
-  const { status, message } = errors[code]
+/** `message` replaces the usual one where a code covers cases that need different words. */
+export function apiError(c: Context, code: ApiErrorCode, message = errors[code].message): Response {
+  const { status } = errors[code]
   return c.json<ApiErrorBody>({ error: { code, message } }, status)
 }

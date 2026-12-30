@@ -33,10 +33,10 @@ export const NAME_MAX = 100
 export const EMAIL_MAX = 254
 const CODE_ATTEMPTS = 10
 
-export type Result<T> = { ok: true; data: T } | { ok: false; code: ApiErrorCode }
+export type Result<T> = { ok: true; data: T } | { ok: false; code: ApiErrorCode; message?: string }
 
 const done = <T>(data: T): Result<T> => ({ ok: true, data })
-const fail = (code: ApiErrorCode): Result<never> => ({ ok: false, code })
+const fail = (code: ApiErrorCode, message?: string): Result<never> => ({ ok: false, code, message })
 
 /**
  * A letter, number, punctuation mark or symbol that shows. Some characters are letters or symbols to
@@ -50,9 +50,8 @@ function cleaned(input: UpdateLenderRequest): Result<UpdateLenderRequest> {
   const name = input.name.trim()
   // Control characters, and halves of a character, which the database cannot store as typed.
   // Bidi controls would reorder the text around the name. Other format characters stay: emoji join with one.
-  if (!hasVisible(name) || passwordLength(name) > NAME_MAX || /[\p{Cc}\p{Cs}\p{Bidi_Control}]/u.test(name)) {
-    return fail('invalid_name')
-  }
+  if (/\p{Bidi_Control}/u.test(name)) return fail('invalid_name', 'Remove hidden text-direction characters from the name.')
+  if (!hasVisible(name) || passwordLength(name) > NAME_MAX || /[\p{Cc}\p{Cs}]/u.test(name)) return fail('invalid_name')
   // The same rule as scripts/admin.mjs: SQLite ignores case only for ASCII.
   const email = input.email.trim()
   if (email.length > EMAIL_MAX || !/^[!-~]+@[!-~]+$/.test(email)) return fail('invalid_email')

@@ -16,7 +16,7 @@ export const lender = new Hono<AppEnv>()
 const admin = [requireSession(), requireRole('admin')] as const
 
 function answer<T extends object>(c: Context<AppEnv>, result: Result<T>) {
-  return result.ok ? c.json(result.data) : apiError(c, result.code)
+  return result.ok ? c.json(result.data) : apiError(c, result.code, result.message)
 }
 
 /** The :id of the path, or null if it cannot be a lender's. */

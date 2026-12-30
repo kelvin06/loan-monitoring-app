@@ -431,6 +431,16 @@ describe('creating a lender', () => {
   })
 
   it.each([
+    ['abc\u202Edef', 'Remove hidden text-direction characters from the name.'],
+    ['\u200F', 'Remove hidden text-direction characters from the name.'],
+    ['\u200B', 'Enter a name of 1 to 100 characters that can be seen.'],
+  ])('words the refusal of the name %j to fit', async (name, message) => {
+    for (const res of [await create({ name }), await post(`/api/lenders/${l1.id}/update`, { name, email: 'tama23@example.com' })]) {
+      expect(await res.json()).toEqual({ error: { code: 'invalid_name', message } })
+    }
+  })
+
+  it.each([
     '',
     'nobody',
     'a@',
