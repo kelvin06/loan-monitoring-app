@@ -3,11 +3,14 @@ import type {
   ApiErrorCode,
   CreateLenderRequest,
   CreateLenderResponse,
+  LenderListItem,
   LenderResponse,
   LenderStatus,
+  LenderTotals,
   ResetLenderPasswordResponse,
   UpdateLenderRequest,
 } from '../shared/api'
+import { hasVisible } from '../shared/text'
 import {
   newLenderCode,
   newPasswordHash,
@@ -22,12 +25,15 @@ import {
   getLender,
   insertLender,
   lenderCodeTaken,
+  listLenders,
+  readLoanBooks,
   resetLenderPassword,
   setLenderStatus,
   staffEmailTaken,
   updateLender,
   type Ctx,
 } from './data'
+import { lenderTotals } from './engine/totals'
 
 export const NAME_MAX = 100
 export const EMAIL_MAX = 254
@@ -37,13 +43,6 @@ export type Result<T> = { ok: true; data: T } | { ok: false; code: ApiErrorCode;
 
 const done = <T>(data: T): Result<T> => ({ ok: true, data })
 const fail = (code: ApiErrorCode, message?: string): Result<never> => ({ ok: false, code, message })
-
-/**
- * A letter, number, punctuation mark or symbol that shows. Some characters are letters or symbols to
- * Unicode and still draw nothing: the default-ignorable fillers and the blank braille pattern.
- */
-const hasVisible = (name: string) =>
-  /[\p{L}\p{N}\p{P}\p{S}]/u.test(name.replace(/[\p{Default_Ignorable_Code_Point}\u2800]/gu, ''))
 
 /** Name and email as they will be stored, or why they cannot be. */
 function cleaned(input: UpdateLenderRequest): Result<UpdateLenderRequest> {
@@ -56,6 +55,25 @@ function cleaned(input: UpdateLenderRequest): Result<UpdateLenderRequest> {
   const email = input.email.trim()
   if (email.length > EMAIL_MAX || !/^[!-~]+@[!-~]+$/.test(email)) return fail('invalid_email')
   return done({ name, email })
+}
+
+/**
+ * The list with each lender's totals as of `today`. A lender with a loan that cannot be calculated has
+ * `totals: null`; the others, and everything else the admin can do, are not affected.
+ */
+export async function listLendersWithTotals(db: D1Database, ctx: Ctx, today: string): Promise<LenderListItem[]> {
+  const lenders = await listLenders(db, ctx)
+  const books = await readLoanBooks(db, ctx)
+  return lenders.map((lender) => {
+    let totals: LenderTotals | null = null
+    try {
+      totals = lenderTotals(books.get(lender.id) ?? [], today)
+    } catch (error) {
+      // The engine's messages are fixed texts: nothing about a borrower or a loan is in them.
+      console.error('lender totals unavailable', lender.id, error instanceof Error ? error.message : '')
+    }
+    return { ...lender, totals }
+  })
 }
 
 function temporary(now: number) {

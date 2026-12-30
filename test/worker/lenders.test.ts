@@ -257,11 +257,12 @@ describe('the list', () => {
     const res = await call('/api/lenders', { cookie: admin })
     expect(res.headers.get('cache-control')).toBe('no-store')
     const body = await res.text()
+    const noLoans = { activeLoans: 0, principalOutstandingCentavos: 0, overdueCentavos: 0 }
     expect(JSON.parse(body)).toEqual({
       lenders: [
-        { id: empty.lender.id, code: empty.lender.code, name: 'aaa first', email: 'new@example.com', status: 'active', borrowerCount: 0 },
-        { id: l2.id, code: 'BUKAS4', name: 'Lender BUKAS4', email: 'bukas4@example.com', status: 'active', borrowerCount: 1 },
-        { id: l1.id, code: 'TAMA23', name: 'Lender TAMA23', email: 'tama23@example.com', status: 'active', borrowerCount: 2 },
+        { id: empty.lender.id, code: empty.lender.code, name: 'aaa first', email: 'new@example.com', status: 'active', borrowerCount: 0, totals: noLoans },
+        { id: l2.id, code: 'BUKAS4', name: 'Lender BUKAS4', email: 'bukas4@example.com', status: 'active', borrowerCount: 1, totals: noLoans },
+        { id: l1.id, code: 'TAMA23', name: 'Lender TAMA23', email: 'tama23@example.com', status: 'active', borrowerCount: 2, totals: noLoans },
       ],
     })
     const answers = [

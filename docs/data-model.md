@@ -38,12 +38,12 @@ A borrower's name, mobile and address are on `borrowers`. The login email is onl
 
 ### What only the Worker checks
 
-The database does not compute money. The Worker must check these, and tests for the calculation engine must cover them:
+The database does not compute money. The Worker checks these with the calculation engine (`calculation-engine.md`); the routes that save loans and entries do not exist yet:
 
 - Schedule amounts and due dates follow the flat or diminishing rules.
 - A payment is not above the total owed on its date; a backdated payment leaves no money without an instalment (U4).
 - Payoff: discount from 0.00 to the total owed, and cash equals total owed minus discount.
-- Semi-monthly: the first due date is one of the two days. Whether a clamped day (28 Feb for day 31) counts is still open (loan-rules.md question 5), so the schema takes no position.
+- Semi-monthly: the first due date is one of the two days, or a short month's last day standing for one (loan-rules.md question 5).
 - Every borrower and lender gets a login: the database accepts one without, so the create batch must write both.
 - The past-release-date warning, role checks, "temporary password must be changed", session expiry on each request, and lockout.
 
@@ -144,7 +144,7 @@ Admin queries never select from `borrowers`, `loan_events` reasons or borrower a
 
 The HTTP contract is in `src/shared/api.ts`. Every `/api/lenders` route is admin only and `/api/lender/self` lender only; another role gets 403 `forbidden`, whatever the id.
 
-- The list shows the borrower count only. Active loans, principal outstanding and overdue amount come with the calculation engine.
+- The list shows the borrower count and `totals` (active loans, principal outstanding, overdue amount) as of today in Manila, or `totals: null` for a lender whose loans cannot be calculated. The answers to create, edit, suspend, reactivate and reset carry no totals.
 - **Create:** name trimmed, 1 to 100 code points, at least one visible character, no control or text-direction (bidi) characters, duplicates allowed. Email as for the admin (ASCII, no spaces, at most 254), stored as typed. The request key is looked up before the email, so a repeat answers with the stored lender, marked already created, with no password and nothing written. A code already in use is drawn again.
 - **Edit, suspend, reactivate:** saving what is already there succeeds and writes no audit row. A change of letter case alone is saved and audited and keeps the sessions. `lender.update` records old and new name and email, in one batch; its audit row is inserted before the updates so that it reads the old values.
 - **Reset:** allowed on a suspended lender, which stays suspended. It also clears the lender's account lockout counter, not the source counter. It is recorded as `password.reset` on the account. Of two resets, the last one wins.
@@ -208,9 +208,9 @@ Missing from the preview altogether: change password (including the forced first
 
 ## Heavy reads
 
-Lender home, loan lists and the admin overview need a replay per active loan: a few queries fetch the lender's loans, instalments and entries by `lender_id` (all indexed), and the Worker computes. The overview works one lender at a time: borrowers (count), active loans (not cancelled and something owed), principal outstanding (unpaid principal of active loans) and overdue amount (unpaid principal, interest and penalties of overdue instalments).
+Lender home, loan lists and the admin overview need a replay per active loan. The admin overview reads all loans, instalments and entries in one batch (`data.ts`, `readLoanBooks`, amounts and dates only) and computes each lender's totals from them; the borrower count comes with the lender list. Totals: active loans (not cancelled and something owed), principal outstanding (unpaid principal of active loans) and overdue amount (unpaid principal, interest and penalties of overdue instalments). Suspended lenders are included.
 
-**Unchecked:** whether this fits the free plan's CPU time and daily row-read limits as loans grow. If it does not, add a derived summary table that can be rebuilt from the entries; that is a later change and is not in this schema.
+**Unchecked:** whether this fits the free plan's CPU time and daily row-read limits as loans grow (`calculation-engine.md`, "Cost of the admin totals"). If it does not, add a derived summary table that can be rebuilt from the entries; that is a later change and is not in this schema.
 
 ## Checked on D1
 

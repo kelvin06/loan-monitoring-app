@@ -7,6 +7,7 @@ import {
   newTemporaryPassword,
   TEMP_PASSWORD_SECONDS,
 } from '../src/worker/credentials.mjs'
+import { manilaToday, seedLoanStatements } from './seed-loans.mjs'
 import { d1, root, run, target, text, write } from './lib.mjs'
 
 await run(async () => {
@@ -16,6 +17,7 @@ await run(async () => {
 
   const now = Math.floor(Date.now() / 1000)
   const expiredAt = now - TEMP_PASSWORD_SECONDS - 3600
+  const today = manilaToday(now)
   const statements = []
   const logins = []
 
@@ -69,6 +71,7 @@ await run(async () => {
   await borrower('DEMA23', 'Ana Sample', 'ana@example.com', 'ready', '')
   await borrower('DEMA23', 'Ben Sample', 'ben@example.com', 'temporary', 'must change password')
   await borrower('DEMA23', 'Cora Sample', 'cora@example.com', 'expired', 'temporary password expired')
+  statements.push(...seedLoanStatements(today, 'DEMA23'))
 
   lender('NEWB23', 'New Lending')
   await account('lender', 'new@example.com', 'temporary', 'NEWB23', 'must change password')
@@ -76,6 +79,8 @@ await run(async () => {
   lender('SHUT23', 'Closed Lending')
   await account('lender', 'closed@example.com', 'ready', 'SHUT23', 'suspended lender')
   await borrower('SHUT23', 'Ana Other', 'ana@example.com', 'ready', 'borrower of a suspended lender')
+  // A suspended lender can be given no new loan, so its loan goes in first.
+  statements.push(...seedLoanStatements(today, 'SHUT23'))
   statements.push(`UPDATE lenders SET status = 'suspended' WHERE code = 'SHUT23'`)
 
   lender('NEAT23', 'Second Lending')

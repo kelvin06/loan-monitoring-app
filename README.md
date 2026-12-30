@@ -2,7 +2,7 @@
 
 Lending records for lenders and their borrowers, in Philippine pesos. Vue web app and a TypeScript API (Hono) in one Cloudflare Worker, with a D1 (SQLite) database.
 
-So far: sign-in, sign-out and password change for the admin, lenders and borrowers, and the admin's management of lenders. It runs **locally only**: no Cloudflare account, login or deploy is needed.
+So far: sign-in, sign-out and password change for the admin, lenders and borrowers, the admin's management of lenders, and the calculation engine with each lender's totals on the admin list. Loans and payments cannot be entered in the app yet; the test run mode has invented ones. It runs **locally only**: no Cloudflare account, login or deploy is needed.
 
 ## Run it
 
@@ -72,7 +72,7 @@ npm run test-run:seed
 npm run dev:test-run
 ```
 
-The seed rebuilds that database and prints the accounts with new passwords each time (stop the test run server first). The app is at http://localhost:5174. `node scripts/admin.mjs reset --test-run` works on it too. Never deploy with this config.
+The seed rebuilds that database, with invented loans dated around today, and prints the accounts with new passwords each time (stop the test run server first). The app is at http://localhost:5174. `node scripts/admin.mjs reset --test-run` works on it too. Never deploy with this config.
 
 ## Before any deployment
 
@@ -105,7 +105,7 @@ scripts/       owner scripts: the admin account, test run data
 test-run/      config of the test run mode (fake secret)
 test/worker/   API and schema tests, run inside the Workers runtime
 test/node/     applies the migration with wrangler; tests the web app's API client, page rules and form checks, and the admin script
-docs/          loan rules and data model
+docs/          loan rules, data model and calculation engine
 ```
 
 ## Known noise in `npm test`

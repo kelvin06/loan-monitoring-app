@@ -1,10 +1,11 @@
 import { Hono, type Context } from 'hono'
 import type { LenderListResponse, LenderSelfResponse, LenderStatus } from '../../shared/api'
-import { listLenders, ownLender } from '../data'
+import { ownLender } from '../data'
+import { manilaDate } from '../engine/dates'
 import type { AppEnv } from '../env'
 import { apiError } from '../errors'
 import { appSecret, fields, limit } from '../http'
-import { changeLenderStatus, createLender, editLender, reissuePassword, type Result } from '../lenders'
+import { changeLenderStatus, createLender, editLender, listLendersWithTotals, reissuePassword, type Result } from '../lenders'
 import { requireRole, requireSession } from '../middleware'
 
 /** /api/lenders: admin only. */
@@ -26,7 +27,9 @@ function lenderId(c: Context<AppEnv>): number | null {
 }
 
 lenders.get('/', ...admin, async (c) =>
-  c.json<LenderListResponse>({ lenders: await listLenders(c.env.DB, c.var.ctx) }),
+  c.json<LenderListResponse>({
+    lenders: await listLendersWithTotals(c.env.DB, c.var.ctx, manilaDate(c.var.now)),
+  }),
 )
 
 lenders.post('/', ...admin, limit, async (c) => {
