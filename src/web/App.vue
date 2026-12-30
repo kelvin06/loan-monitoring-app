@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { signOut } from './api'
+import { mayLeave } from './leaveGuard'
 import NoAccessPage from './pages/NoAccessPage.vue'
 import { loadSession, session, signedOut } from './session'
 
@@ -29,6 +30,8 @@ watch(() => route.path, () => (signOutError.value = ''))
 
 async function leave() {
   if (signingOut.value) return
+  // A page with unsaved changes asks first.
+  if (!(await mayLeave())) return
   signingOut.value = true
   signOutError.value = ''
   const result = await signOut()
@@ -67,6 +70,7 @@ function skipToContent() {
       <nav v-if="lenderNav" class="nav" aria-label="Main">
         <RouterLink :to="{ name: 'lender' }" :aria-current="current('lender', '/home')">Home</RouterLink>
         <RouterLink :to="{ name: 'borrowers' }" :aria-current="current('borrowers', '/borrowers')">Borrowers</RouterLink>
+        <RouterLink :to="{ name: 'settings' }" :aria-current="current('settings', '/settings')">Settings</RouterLink>
       </nav>
       <div v-if="session.user" class="who">
         <span v-if="who" class="who-name">{{ who }}</span>
