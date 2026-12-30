@@ -82,7 +82,7 @@ export interface LenderResponse {
 }
 
 export interface UpdateLenderRequest {
-  /** 1 to 100 characters (code points) after trimming, no control characters. */
+  /** 1 to 100 characters (code points) after trimming, at least one visible, no control or bidi characters. */
   name: string
   /** ASCII without spaces, at most 254. Changing it (case aside) signs the lender out. */
   email: string

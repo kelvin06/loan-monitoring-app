@@ -145,7 +145,7 @@ Admin queries never select from `borrowers`, `loan_events` reasons or borrower a
 The HTTP contract is in `src/shared/api.ts`. Every `/api/lenders` route is admin only and `/api/lender/self` lender only; another role gets 403 `forbidden`, whatever the id.
 
 - The list shows the borrower count only. Active loans, principal outstanding and overdue amount come with the calculation engine.
-- **Create:** name trimmed, 1 to 100 code points, no control characters, duplicates allowed. Email as for the admin (ASCII, no spaces, at most 254), stored as typed. The request key is looked up before the email, so a repeat answers with the stored lender, marked already created, with no password and nothing written. A code already in use is drawn again.
+- **Create:** name trimmed, 1 to 100 code points, at least one visible character, no control or text-direction (bidi) characters, duplicates allowed. Email as for the admin (ASCII, no spaces, at most 254), stored as typed. The request key is looked up before the email, so a repeat answers with the stored lender, marked already created, with no password and nothing written. A code already in use is drawn again.
 - **Edit, suspend, reactivate:** saving what is already there succeeds and writes no audit row. A change of letter case alone is saved and audited and keeps the sessions. `lender.update` records old and new name and email, in one batch; its audit row is inserted before the updates so that it reads the old values.
 - **Reset:** allowed on a suspended lender, which stays suspended. It also clears the lender's account lockout counter, not the source counter. It is recorded as `password.reset` on the account. Of two resets, the last one wins.
 

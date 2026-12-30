@@ -7,7 +7,7 @@ const errors: Record<ApiErrorCode, { status: ContentfulStatusCode; message: stri
   password_length: { status: 400, message: 'Use a password of 10 to 128 characters.' },
   password_unchanged: { status: 400, message: 'The new password must be different from the current one.' },
   wrong_password: { status: 400, message: 'The current password is wrong.' },
-  invalid_name: { status: 400, message: 'Enter a name of 1 to 100 characters.' },
+  invalid_name: { status: 400, message: 'Enter a name of 1 to 100 characters that can be seen.' },
   invalid_email: { status: 400, message: 'Enter an email address in plain letters and numbers, without spaces.' },
   unauthorized: { status: 401, message: 'Sign in to continue.' },
   invalid_credentials: { status: 401, message: 'The sign-in details are wrong.' },
