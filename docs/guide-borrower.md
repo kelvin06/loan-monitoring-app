@@ -6,7 +6,7 @@ See your loans, what you owe and the payments your lender has recorded. You cann
 
 Your lender gives you a lender code, your sign-in email and a temporary password. The password works for 7 days.
 
-1. On **Sign in**, type the **Lender code**, your **Email** and **Password**, then choose **Sign in**.
+1. On **Sign in**, type the code in **Lender code (borrowers only)**, your **Email** and **Password**, then choose **Sign in**.
 2. On **Choose a new password**, fill in **Temporary password**, **New password** and **New password again** (10 to 128 characters).
 3. Choose **Save new password**.
 

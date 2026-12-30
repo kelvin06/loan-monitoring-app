@@ -5,7 +5,7 @@ You add your borrowers, create their loans and record what they pay. The menu ha
 ## Sign in
 
 1. The administrator gives you a temporary password. It works for 7 days.
-2. On **Sign in**, leave **Lender code** empty. Type your **Email** and **Password**, then choose **Sign in**.
+2. On **Sign in**, leave **Lender code (borrowers only)** empty. Type your **Email** and **Password**, then choose **Sign in**.
 3. On **Choose a new password**, fill in **Temporary password**, **New password** and **New password again** (10 to 128 characters), then **Save new password**.
 
 Forgot your password? Ask the administrator.
@@ -40,7 +40,7 @@ These fill in new loans. Saved loans never change.
 **On a borrower's page** you can:
 
 - **Edit** their details, then **Save changes**. A new email signs them out.
-- **Reset password**, if they lost theirs.
+- **Reset password**, if they lost theirs: confirm with **Reset password**, copy the temporary password, give it to them and choose **Done**.
 - **New loan**.
 - Open one of their loans.
 

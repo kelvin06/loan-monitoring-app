@@ -15,7 +15,7 @@ The development tool includes a "Local Explorer" at `/cdn-cgi/local/explorer` th
 
 - Do not start a server with `--host`.
 - Stop the server when you are not using it.
-- To turn the explorer off, set `X_LOCAL_EXPLORER=false` when you start the app. In PowerShell: `$env:X_LOCAL_EXPLORER='false'; npm run dev`. In a POSIX shell: `X_LOCAL_EXPLORER=false npm run dev`. Checked with the test run server (the database listing answered 404 instead of 200); not checked with `npm run preview`.
+- To turn the explorer off, set `X_LOCAL_EXPLORER=false` when you start the app. In PowerShell: `$env:X_LOCAL_EXPLORER='false'; npm run dev`. In a POSIX shell: `X_LOCAL_EXPLORER=false npm run dev`. Checked: under `npm run dev` the database listing answers 404 instead of 200. Under `npm run preview` it answers 200 with the app's own page instead of the database data, so the explorer is off there too.
 
 ## Open minor issues
 

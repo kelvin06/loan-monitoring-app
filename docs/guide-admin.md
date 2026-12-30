@@ -6,7 +6,7 @@ The administrator adds lenders and looks after their sign-ins. There is one admi
 
 The person who runs the app creates your account and gives you a temporary password ([README](../README.md#the-admin-account)). It works for 7 days.
 
-1. On **Sign in**, leave **Lender code** empty. Type your **Email** and **Password**, then choose **Sign in**.
+1. On **Sign in**, leave **Lender code (borrowers only)** empty. Type your **Email** and **Password**, then choose **Sign in**.
 2. On **Choose a new password**, fill in **Temporary password**, **New password** and **New password again** (10 to 128 characters).
 3. Choose **Save new password**.
 
