@@ -8,9 +8,11 @@ import {
   getLenders,
   getLenderSelf,
   getMe,
+  getSettings,
   NO_ANSWER,
   resetBorrowerPassword,
   resetLenderPassword,
+  saveSettings,
   searchBorrowers,
   setLenderStatus,
   signIn,
@@ -253,5 +255,48 @@ describe('borrowers', () => {
     answer(200, JSON.stringify({ borrower, alreadyCreated: true }))
 
     expect((await createBorrower({ ...values, requestKey: 'key-12345' })).ok).toBe(true)
+  })
+})
+
+describe('settings', () => {
+  const settings = {
+    method: 'flat' as const,
+    rateBp: 200,
+    penaltyBp: 500,
+    graceDays: 3,
+    fees: [
+      { name: 'Processing fee', kind: 'percent' as const, percentBp: 250 },
+      { name: 'Document fee', kind: 'fixed' as const, amountCentavos: 15000 },
+    ],
+  }
+
+  it('reads what is stored, or that nothing is', async () => {
+    const fetch = answer(200, JSON.stringify({ settings }))
+    expect(await getSettings()).toEqual({ ok: true, data: { settings } })
+    expect(fetch.mock.calls[0][0]).toBe('/api/settings')
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'GET' })
+
+    answer(200, '{"settings":null}')
+    expect(await getSettings()).toEqual({ ok: true, data: { settings: null } })
+  })
+
+  it('posts all of it, and does not take "nothing saved" as the answer', async () => {
+    const fetch = answer(200, JSON.stringify({ settings }))
+    expect(await saveSettings(settings)).toEqual({ ok: true, data: { settings } })
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: 'POST', body: JSON.stringify(settings) })
+
+    answer(200, '{"settings":null}')
+    expect(await saveSettings(settings)).toEqual({ ok: false, message: UNEXPECTED })
+  })
+
+  it.each([
+    ['no settings field', {}],
+    ['another method', { settings: { ...settings, method: 'other' } }],
+    ['a rate with a fraction', { settings: { ...settings, rateBp: 2.5 } }],
+    ['no fee list', { settings: { ...settings, fees: undefined } }],
+    ['a fee without its value', { settings: { ...settings, fees: [{ name: 'A', kind: 'fixed', percentBp: 1 }] } }],
+  ])('is an error for %s', async (_case, body) => {
+    answer(200, JSON.stringify(body))
+    expect(await getSettings()).toEqual({ ok: false, message: UNEXPECTED })
   })
 })

@@ -9,6 +9,7 @@ import ChangePasswordPage from './pages/ChangePasswordPage.vue'
 import HomePage from './pages/HomePage.vue'
 import LendersPage from './pages/LendersPage.vue'
 import NotFoundPage from './pages/NotFoundPage.vue'
+import SettingsPage from './pages/SettingsPage.vue'
 import SignInPage from './pages/SignInPage.vue'
 import { loadSession, session } from './session'
 
@@ -56,6 +57,7 @@ export const router = createRouter({
       component: BorrowerPage,
       meta: { title: 'Borrower', role: 'lender' },
     },
+    { path: '/settings', name: 'settings', component: SettingsPage, meta: { title: 'Settings', role: 'lender' } },
     { path: '/:pathMatch(.*)*', name: 'not-found', component: NotFoundPage, meta: { title: 'Page not found' } },
   ],
   scrollBehavior: (_to, _from, savedPosition) => savedPosition ?? { top: 0 },

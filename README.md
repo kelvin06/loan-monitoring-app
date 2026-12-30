@@ -2,7 +2,7 @@
 
 Lending records for lenders and their borrowers, in Philippine pesos. Vue web app and a TypeScript API (Hono) in one Cloudflare Worker, with a D1 (SQLite) database.
 
-So far: sign-in, sign-out and password change for the admin, lenders and borrowers, the admin's management of lenders, each lender's management of its borrowers, and the calculation engine with the totals on the admin list and on borrowers. Loans and payments cannot be entered in the app yet; the test run mode has invented ones. It runs **locally only**: no Cloudflare account, login or deploy is needed.
+So far: sign-in, sign-out and password change for the admin, lenders and borrowers, the admin's management of lenders, each lender's management of its borrowers and its loan defaults, and the calculation engine with the totals on the admin list and on borrowers. Loans and payments cannot be entered in the app yet; the test run mode has invented ones. It runs **locally only**: no Cloudflare account, login or deploy is needed.
 
 ## Run it
 
@@ -60,6 +60,10 @@ The admin adds, edits, suspends and reactivates lenders and issues them new temp
 ## Borrowers
 
 A lender adds, finds, views and edits its own borrowers (name, email, mobile, optional address) and issues them new temporary passwords; borrowers are never deleted. A temporary password is shown once, when the borrower is added or the password reset. The borrower signs in with the lender's code, their email and that password. The list searches by name or email, 50 to a page, with what each borrower owes; a search term is never put in a web address. A borrower's page lists their loans, to read only. Changing a borrower's email (more than upper or lower case) signs them out.
+
+## Settings
+
+A lender saves its loan defaults: interest method, monthly rate, penalty percent, grace days and up to 10 named fees (a fixed amount or a percent of the principal). Nothing is assumed before the first save. They will prefill new loans and never change saved ones. Leaving the screen, or signing out, with unsaved changes asks first.
 
 ## Sign-in rules
 

@@ -15,12 +15,17 @@ import type {
   LenderListResponse,
   LenderResponse,
   LenderSelfResponse,
+  LenderSettings,
   LenderSummary,
   LenderTotals,
   ResetBorrowerPasswordResponse,
   ResetLenderPasswordResponse,
+  SaveSettingsRequest,
+  SaveSettingsResponse,
   SearchBorrowersRequest,
   SessionUser,
+  SettingFee,
+  SettingsResponse,
   SignInRequest,
   SignOutResponse,
   TemporaryPassword,
@@ -295,4 +300,42 @@ export function updateBorrower(id: number, input: UpdateBorrowerRequest): Promis
 
 export function resetBorrowerPassword(id: number): Promise<ApiResult<ResetBorrowerPasswordResponse>> {
   return request('POST', `/api/borrowers/${id}/reset-password`, isBorrowerReset)
+}
+
+// The lender's loan defaults. Lender only; always the signed-in one.
+
+function isFee(value: unknown): value is SettingFee {
+  const fee = value as Record<string, unknown> | null | undefined
+  if (typeof fee?.name !== 'string') return false
+  return fee.kind === 'fixed' ? isWhole(fee.amountCentavos) : fee.kind === 'percent' && isWhole(fee.percentBp)
+}
+
+function isSettings(value: unknown): value is LenderSettings {
+  const settings = value as Partial<LenderSettings> | null | undefined
+  return (
+    (settings?.method === 'flat' || settings?.method === 'diminishing') &&
+    isWhole(settings.rateBp) &&
+    isWhole(settings.penaltyBp) &&
+    isWhole(settings.graceDays) &&
+    Array.isArray(settings.fees) &&
+    settings.fees.every(isFee)
+  )
+}
+
+/** Null is an answer (never saved); a missing field is not. */
+function isStoredSettings(body: unknown): body is SettingsResponse {
+  const settings = (body as Partial<SettingsResponse> | null)?.settings
+  return settings === null || isSettings(settings)
+}
+
+function isSavedSettings(body: unknown): body is SaveSettingsResponse {
+  return isSettings((body as Partial<SaveSettingsResponse> | null)?.settings)
+}
+
+export function getSettings(): Promise<ApiResult<SettingsResponse>> {
+  return request('GET', '/api/settings', isStoredSettings)
+}
+
+export function saveSettings(input: SaveSettingsRequest): Promise<ApiResult<SaveSettingsResponse>> {
+  return request('POST', '/api/settings', isSavedSettings, input)
 }

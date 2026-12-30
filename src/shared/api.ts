@@ -30,6 +30,10 @@
 //   POST /api/borrowers/:id/reset-password  (no body)              -> ResetBorrowerPasswordResponse
 // An `:id` that is not one of the lender's borrowers answers 404 `not_found`, whatever the body.
 // Search is a POST so that no name or email is ever in a URL.
+//
+// Lender only (same refusals). The lender is always the signed-in one.
+//   GET  /api/settings                                             -> SettingsResponse
+//   POST /api/settings                      SaveSettingsRequest    -> SaveSettingsResponse
 
 export interface HealthResponse {
   ok: true
@@ -239,8 +243,61 @@ export type CreateBorrowerResponse =
 
 export type ResetBorrowerPasswordResponse = BorrowerResponse & TemporaryPassword
 
+export type InterestMethod = 'flat' | 'diminishing'
+
+/** Money is whole centavos, percentages whole basis points. Limits are in shared/settings.ts. */
+export type SettingFee =
+  | {
+      /** 1 to 60 code points after trimming; unique in the list, ignoring case. */
+      name: string
+      kind: 'fixed'
+      /** 1 to 99999999. */
+      amountCentavos: number
+    }
+  | {
+      name: string
+      kind: 'percent'
+      /** Of the principal: 1 to 10000. */
+      percentBp: number
+    }
+
+/** What a new loan is prefilled with. Saved loans never change with it. */
+export interface LenderSettings {
+  method: InterestMethod
+  /** Monthly: 0 to 2000. */
+  rateBp: number
+  /** 0 to 2500. */
+  penaltyBp: number
+  /** 0 to 30. */
+  graceDays: number
+  /** At most 10, in the order shown. */
+  fees: SettingFee[]
+}
+
+/** null until the lender saves for the first time: there are no defaults before that. */
+export interface SettingsResponse {
+  settings: LenderSettings | null
+}
+
+/** All of it every time; it replaces what was saved. A fee carries the value of its kind only. */
+export type SaveSettingsRequest = LenderSettings
+
+/** What is now stored, with the names trimmed. */
+export interface SaveSettingsResponse {
+  settings: LenderSettings
+}
+
 export type ApiErrorCode =
   | 'invalid_request' // 400: missing or wrongly typed fields, not JSON
+  | 'invalid_method' // 400: settings interest method
+  | 'invalid_rate' // 400: settings monthly rate
+  | 'invalid_penalty' // 400: settings penalty
+  | 'invalid_grace_days' // 400: settings grace days
+  | 'too_many_fees' // 400: more than 10 fees
+  | 'invalid_fee_name' // 400: a fee name; the message says which fee
+  | 'duplicate_fee_name' // 400: two fees with one name; the message says which fee
+  | 'invalid_fee_amount' // 400: a fixed fee's amount; the message says which fee
+  | 'invalid_fee_percent' // 400: a percent fee's percent; the message says which fee
   | 'invalid_name' // 400: lender or borrower name
   | 'invalid_email' // 400: lender or borrower email
   | 'invalid_mobile' // 400: borrower mobile number

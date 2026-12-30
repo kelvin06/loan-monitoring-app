@@ -572,7 +572,7 @@ Refused day pairs: 15 and 15 (same day); 28 and 30, or 30 and 31 (both 28 or hig
 
 None of these changes a figure above. Nothing here has been filled in.
 
-1. Which items are in "lender settings"? The sources name interest settings, penalty percent and grace days, but no full list or defaults.
+1. Lender settings (answered 2026-12-30): default interest method, monthly rate, penalty percent, grace days and named fees. There are no defaults before the lender first saves. They prefill a new loan and stay editable there. See data-model.md.
 2. Borrower and lender edits (answered 2026-12-29): a lender edits its own borrowers and the Admin edits lenders; changes are logged and nothing is removed. A borrower can change only their own password, and sign out.
 3. Sign-in (answered 2026-12-29): borrowers use lender code, email and password, with a separate login per lender; lenders and the Admin use email and password with the code blank. New accounts get a temporary password. See data-model.md.
 4. Admin totals (answered 2026-12-29): "principal outstanding" is unpaid principal of Active loans; "overdue amount" is unpaid principal, interest and penalties of Overdue instalments.

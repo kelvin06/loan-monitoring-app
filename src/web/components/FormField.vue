@@ -12,6 +12,8 @@ const props = defineProps<{
   error?: string
   /** Shown after the label, for a field that not everyone fills. It is not announced as required. */
   note?: string
+  /** The unit, shown after the input. It is not read out, so the label or hint has to say it too. */
+  unit?: string
 }>()
 
 const model = defineModel<string>({ required: true })
@@ -35,6 +37,7 @@ const describedBy = computed(
         :aria-invalid="error ? true : undefined"
         :aria-describedby="describedBy"
       />
+      <span v-if="unit" class="unit" aria-hidden="true">{{ unit }}</span>
     </div>
     <p v-if="hint" :id="`${id}-hint`" class="hint">{{ hint }}</p>
     <p v-if="error" :id="`${id}-error`" class="error">{{ error }}</p>

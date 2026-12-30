@@ -90,6 +90,10 @@ main > .signin { margin-top: 24px; }
 .control:focus-within { outline: 3px solid var(--accent); outline-offset: 1px; }
 .control input { flex: 1; min-width: 0; width: 100%; border: 0; background: transparent; font: inherit; color: var(--ink); padding: 7px 10px; min-height: 38px; }
 .control input:focus-visible { outline: none; }
+.control select { flex: 1; min-width: 0; width: 100%; border: 0; border-radius: var(--radius); background: #fff; font: inherit; color: var(--ink); padding: 7px 10px; min-height: 38px; }
+.control select:focus-visible { outline: none; }
+.control .unit { padding: 7px 10px; color: var(--ink-2); background: #f1f2f4; border-left: 1px solid var(--line); border-radius: 0 5px 5px 0; }
+.control.money-in input { text-align: right; font-variant-numeric: tabular-nums; }
 .invalid .control { border-color: var(--danger); border-width: 2px; }
 .hint { font-size: 13px; color: var(--ink-2); margin-top: 4px; }
 .error { font-size: 13px; color: var(--danger); font-weight: 600; margin-top: 4px; }
@@ -98,6 +102,23 @@ main > .signin { margin-top: 24px; }
 .warning { font-size: 13px; color: var(--warn); background: var(--warn-soft); padding: 8px 10px; border-radius: 4px; margin-bottom: 16px; }
 /* Kept in the page while empty, so that its text is announced when it appears. */
 .warning:empty { padding: 0; margin: 0; }
+
+/* two fields side by side, and a titled part of a form */
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; }
+.formset { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 20px 0 0; min-width: 0; }
+.formset > legend { float: left; width: 100%; margin-bottom: 12px; padding: 0; font: 650 17px/1.25 var(--display); }
+.formset > legend + * { clear: both; }
+
+/* fees: one row each; the column names show on the first row when the columns are in one line */
+.fee-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, .8fr) auto; gap: 4px 8px; align-items: end; margin-bottom: 8px; }
+.fee-row > div { min-width: 0; }
+.fee-row > .btn { min-height: 40px; }
+.fee-row > .fee-errors { grid-column: 1 / -1; }
+.fee-errors .error { margin-top: 0; }
+.fee-lab { display: block; font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+@media (min-width: 721px) {
+  .fee-row ~ .fee-row .fee-lab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 
 /* page head with its action */
 .head-row { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; justify-content: space-between; }
@@ -247,8 +268,16 @@ dl.code dd + dd { margin-top: 4px; }
   h1 { font-size: 22px; }
   .panel-pad { padding: 14px; }
   /* Below 16px, phones zoom the page when a field takes focus. */
-  .control input { font-size: 16px; }
+  .control input, .control select { font-size: 16px; }
+  .pair { grid-template-columns: minmax(0, 1fr); }
+  .fee-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .fee-row > .btn { justify-self: start; }
   .nav a { padding: 10px 8px 8px; }
+}
+/* On the narrowest phones the name and the type take a line each, so the type can be read. */
+@media (max-width: 360px) {
+  .fee-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .fee-row > div:nth-child(-n + 2) { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
