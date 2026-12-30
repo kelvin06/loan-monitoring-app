@@ -3,7 +3,7 @@
   the oldest unpaid instalment, the latest one can be undone, and a wrong loan is cancelled here.
 -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { LedgerEntry, LedgerShare, LoanLedgerResponse } from '../../shared/api'
 import { getLoan } from '../api'
@@ -27,7 +27,7 @@ import {
   type Outcome,
   type Unanswered,
 } from '../entryForm'
-import { calendarDate, pesos } from '../format'
+import { calendarDate, documentTitle, pesos } from '../format'
 import { askBeforeLeaving, keepPageWhile } from '../leaveGuard'
 import { entryTitle, reversalText } from '../loanViews'
 import { lostSession } from '../lostSession'
@@ -68,12 +68,14 @@ const recording = ref(false)
 /** A write that got no answer, until the loan has been read again and shows what became of it. */
 let unanswered: Unanswered | null = null
 /** What to say about such a write. */
-const report = ref<{ style: string; text: string } | null>(null)
+const report = ref<{ style: string; text: string; retry: boolean } | null>(null)
 let checking = false
 /** A dialog was asked to close with something typed or changed in it. */
 const closing = ref(false)
 let opener: HTMLElement | null = null
 let latest = 0
+// A page that has been left says nothing: after a sign out, its "sign in again" is no news.
+onUnmounted(() => latest++)
 
 const payNumber = computed(() => (ledger.value ? payRow(ledger.value) : null))
 const reasonTyped = () => !!cancelForm.value?.reason.trim()
@@ -118,6 +120,7 @@ async function load(quiet = false) {
   if (quiet && dialogOpen()) return
   if (result.code === 'not_found') {
     notFound.value = true
+    document.title = documentTitle('Loan not found')
     ledger.value = null
     loadError.value = ''
   } else if (!(await lostSession(result, router)) && !ledger.value) loadError.value = result.message
@@ -145,7 +148,7 @@ function noAnswer(write: Unanswered) {
 }
 
 async function tell(write: Unanswered, outcome: Outcome) {
-  report.value = outcomeNote(write, outcome)
+  report.value = { ...outcomeNote(write, outcome), retry: outcome === 'unknown' }
   await nextTick()
   writeNote.value?.focus()
 }
@@ -299,8 +302,9 @@ const undoName = (entry: LedgerEntry) => ` payment of ${pesos(entry.cashCentavos
     <i></i><i></i><i></i><i></i><i></i>
   </div>
   <template v-else>
-    <div v-if="report" ref="writeNote" class="note" :class="report.style" role="alert" tabindex="-1">
-      {{ report.text }}
+    <div v-if="report" ref="writeNote" class="note" :class="report.style" tabindex="-1">
+      <div role="alert">{{ report.text }}</div>
+      <button v-if="report.retry" type="button" class="btn" @click="check">Try again</button>
     </div>
     <div v-if="ledger.cancellation" class="note warn">
       <p>

@@ -1,10 +1,10 @@
 <!-- Adds a lender, or edits one when `lender` is given. -->
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { LenderSummary, ResetLenderPasswordResponse } from '../../shared/api'
 import { createLender, updateLender, type ApiFailure } from '../api'
-import { lenderErrors, lenderFailure, type Errors, type LenderFields } from '../forms'
+import { lenderChanged, lenderErrors, lenderFailure, type Errors, type LenderFields } from '../forms'
 import { lostSession } from '../lostSession'
 import AppDialog from './AppDialog.vue'
 import FormField from './FormField.vue'
@@ -12,6 +12,8 @@ import FormField from './FormField.vue'
 const props = defineProps<{ lender?: LenderSummary }>()
 /** True while a request is on its way. */
 const busy = defineModel<boolean>('busy', { default: false })
+/** True while the fields hold something that is not saved, so that closing the dialog can ask first. */
+const changed = defineModel<boolean>('changed', { default: false })
 const emit = defineEmits<{
   close: []
   /** The list may be out of date: a request got no answer, so it may or may not have been saved. */
@@ -34,6 +36,19 @@ const emailChanges = computed(() => {
   const typed = form.email.trim().toLowerCase()
   return !!props.lender && !!typed && typed !== props.lender.email.toLowerCase()
 })
+
+watch(
+  () => lenderChanged(form, props.lender),
+  (now) => (changed.value = now),
+)
+
+// A field's error goes once its value is changed.
+for (const field of ['name', 'email'] as const) {
+  watch(
+    () => form[field],
+    () => delete errors.value[field],
+  )
+}
 
 async function focusProblem() {
   await nextTick()

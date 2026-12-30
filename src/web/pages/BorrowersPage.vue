@@ -1,6 +1,6 @@
 <!-- The lender's borrowers: found by name or email, a page at a time, with what each one owes. -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import type { BorrowerListResponse } from '../../shared/api'
 import { searchBorrowers } from '../api'
@@ -25,6 +25,8 @@ const shown = ref<{ list: BorrowerListResponse; search: string } | null>(null)
 const loading = ref(false)
 const loadError = ref('')
 let latest = 0
+// A page that has been left says nothing: after a sign out, its "sign in again" is no news.
+onUnmounted(() => latest++)
 
 const list = computed(() => shown.value?.list ?? null)
 // Nothing to search in only when the lender has nobody at all.

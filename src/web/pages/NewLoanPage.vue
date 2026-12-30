@@ -3,7 +3,7 @@
   Worker works out, then save. One page, so that going back to edit keeps what was typed.
 -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { LoanPreviewResponse, LoanTermsRequest } from '../../shared/api'
 import { createLoan, getBorrower, getSettings, previewLoan, type ApiFailure } from '../api'
@@ -12,7 +12,7 @@ import DiscardDialog from '../components/DiscardDialog.vue'
 import FeeRows from '../components/FeeRows.vue'
 import FormField from '../components/FormField.vue'
 import ScheduleTable from '../components/ScheduleTable.vue'
-import { calendarDate, pesos } from '../format'
+import { calendarDate, documentTitle, pesos } from '../format'
 import { askBeforeLeaving, keepPageWhile } from '../leaveGuard'
 import {
   checkLoan,
@@ -77,14 +77,20 @@ const dateHint = (value: string | undefined, otherwise: string) => (value ? cale
 
 const listTarget = fixedId ? { name: 'borrower-detail', params: { id: fixedId } } : { name: 'loans' }
 
+let left = false
+onUnmounted(() => (left = true))
+
 async function load() {
   if (loading.value) return
   // The error stays on screen while trying again, so that its button keeps the focus.
   loading.value = true
   const [settings, person] = await Promise.all([getSettings(), fixedId ? getBorrower(fixedId) : null])
+  // A page that has been left says nothing: after a sign out, its "sign in again" is no news.
+  if (left) return
   loading.value = false
   if (person && !person.ok && person.code === 'not_found') {
     borrowerMissing.value = true
+    document.title = documentTitle('Borrower not found')
     loadError.value = ''
     return
   }
@@ -137,10 +143,6 @@ async function changeBorrower() {
   document.getElementById('picker-search')?.focus()
 }
 
-function clearFeeErrors() {
-  errors.value = { ...errors.value, fees: {}, list: undefined }
-}
-
 const hasFieldErrors = ({ fees, ...rest }: LoanErrors) => !!Object.keys(fees).length || Object.values(rest).some(Boolean)
 
 /** A refusal about the terms goes back to the form, on the field it is about. */
@@ -162,6 +164,7 @@ async function reviewLoan() {
 
   previewing.value = true
   const result = await previewLoan(borrower.value.id, checked.request)
+  if (left) return
   previewing.value = false
   if (result.ok) {
     review.value = { preview: result.data.preview, terms: checked.request }
@@ -214,12 +217,15 @@ async function save() {
 <template>
   <div class="head-title">
     <p class="crumb">
-      <RouterLink v-if="fixedId" :to="listTarget">{{ borrower?.name ?? 'Borrower' }}</RouterLink>
+      <RouterLink v-if="borrowerMissing" :to="{ name: 'borrowers' }">Borrowers</RouterLink>
+      <RouterLink v-else-if="fixedId" :to="listTarget">{{ borrower?.name ?? 'Borrower' }}</RouterLink>
       <RouterLink v-else :to="listTarget">Loans</RouterLink>
     </p>
-    <h1 ref="heading" tabindex="-1">{{ review ? 'Review loan' : 'New loan' }}</h1>
+    <h1 ref="heading" tabindex="-1">
+      {{ borrowerMissing ? 'Borrower not found' : review ? 'Review loan' : 'New loan' }}
+    </h1>
     <p v-if="review" class="muted sub">For {{ borrower?.name }}. Not saved yet.</p>
-    <p v-else class="muted sub">You check the full schedule before saving.</p>
+    <p v-else-if="!borrowerMissing" class="muted sub">You check the full schedule before saving.</p>
   </div>
 
   <div v-if="borrowerMissing" class="panel empty narrow">
@@ -523,7 +529,7 @@ async function save() {
         <legend>Fees</legend>
         <div>
           <p class="hint form-note">Taken out of the money released. They earn no interest.</p>
-          <FeeRows v-model:rows="form.fees" :errors="errors" :saving="busy" @changed="clearFeeErrors" />
+          <FeeRows v-model:rows="form.fees" :errors="errors" :saving="busy" />
         </div>
       </fieldset>
 

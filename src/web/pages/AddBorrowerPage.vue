@@ -6,8 +6,9 @@ import type { Borrower, ResetBorrowerPasswordResponse } from '../../shared/api'
 import AppDialog from '../components/AppDialog.vue'
 import BorrowerForm from '../components/BorrowerForm.vue'
 import BorrowerResetDialog from '../components/BorrowerResetDialog.vue'
+import DiscardDialog from '../components/DiscardDialog.vue'
 import TemporaryPasswordDialog from '../components/TemporaryPasswordDialog.vue'
-import { keepPageWhile } from '../leaveGuard'
+import { askBeforeLeaving, keepPageWhile } from '../leaveGuard'
 import { session } from '../session'
 
 type Dialog =
@@ -23,8 +24,23 @@ const busy = ref(false)
 // Apart from `busy`, so that the form behind the reset dialog does not look like it is saving.
 const resetting = ref(false)
 const dialog = ref<Dialog | null>(null)
+/** Something is typed in the form. */
+const typed = ref(false)
+/** The borrower exists, so there is nothing left on the form to lose. */
+let saved = false
 
 keepPageWhile(() => busy.value || resetting.value || dialog.value?.kind === 'password')
+// After the hold above: a save on its way is waited for, not asked about.
+const { asking, keep, discard } = askBeforeLeaving(
+  () => !saved && typed.value,
+  () => busy.value || resetting.value,
+)
+
+/** The Worker's answer to the form: the borrower was added, now or by an earlier try. */
+function added(next: Dialog) {
+  saved = true
+  dialog.value = next
+}
 
 /** Replaces the form in the history, so that Back does not come to it again. */
 function open(id: number) {
@@ -44,9 +60,10 @@ const toList = () => void router.push({ name: 'borrowers' })
   <div class="panel panel-pad narrow">
     <BorrowerForm
       v-model:busy="busy"
+      v-model:changed="typed"
       @cancel="toList"
-      @created="dialog = { kind: 'password', title: 'Borrower added', issued: $event }"
-      @already-created="dialog = { kind: 'exists', borrower: $event }"
+      @created="added({ kind: 'password', title: 'Borrower added', issued: $event })"
+      @already-created="added({ kind: 'exists', borrower: $event })"
     />
   </div>
 
@@ -82,4 +99,5 @@ const toList = () => void router.push({ name: 'borrowers' })
     @close="open(dialog.borrower.id)"
     @reset="dialog = { kind: 'password', title: 'New temporary password', issued: $event }"
   />
+  <DiscardDialog v-if="asking" @keep="keep" @discard="discard">This borrower has not been saved.</DiscardDialog>
 </template>

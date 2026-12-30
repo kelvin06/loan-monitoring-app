@@ -4,6 +4,7 @@ import type { LenderSettings } from '../../src/shared/api'
 import type { ApiFailure } from '../../src/web/api'
 import {
   checkSettings,
+  feeErrorsAfter,
   feeRow,
   formFrom,
   readHundredths,
@@ -172,6 +173,29 @@ describe('checkSettings', () => {
       { name: 'Stamp', kind: 'fixed', amountCentavos: 1 },
       { name: 'Service', kind: 'percent', percentBp: 1 },
     ])
+  })
+})
+
+describe('feeErrorsAfter', () => {
+  const rows = [feeRow(), feeRow(), feeRow('A', 'fixed', '1'), feeRow('a', 'fixed', '1')]
+  const errors = {
+    [rows[0]!.key]: { name: 'Enter a name for this fee.', value: 'Enter the fee amount.' },
+    [rows[1]!.key]: { name: 'Enter a name for this fee.', value: 'Enter the fee amount.' },
+    [rows[3]!.key]: { name: 'Another fee already has this name.' },
+  }
+
+  it('keeps every error when a row is added', () => {
+    expect(feeErrorsAfter(errors, rows, [...rows, feeRow()])).toEqual(errors)
+  })
+
+  it('drops only the errors of a removed row', () => {
+    const left = feeErrorsAfter(errors, rows, rows.slice(1))
+    expect(left).toEqual({ [rows[1]!.key]: errors[rows[1]!.key], [rows[3]!.key]: errors[rows[3]!.key] })
+  })
+
+  it('drops a duplicate name once the other row is removed', () => {
+    const left = feeErrorsAfter(errors, rows, [rows[0]!, rows[1]!, rows[3]!])
+    expect(left).toEqual({ [rows[0]!.key]: errors[rows[0]!.key], [rows[1]!.key]: errors[rows[1]!.key] })
   })
 })
 

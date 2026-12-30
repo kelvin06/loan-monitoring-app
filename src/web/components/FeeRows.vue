@@ -6,8 +6,6 @@ import { feeRow, type FeeErrors, type FeeRow } from '../settingsForm'
 
 const props = defineProps<{ errors: { list?: string; fees: FeeErrors }; saving?: boolean }>()
 const rows = defineModel<FeeRow[]>('rows', { required: true })
-/** A row was added or removed, so errors about the fees are out of date. */
-const emit = defineEmits<{ changed: [] }>()
 
 const root = useTemplateRef<HTMLElement>('root')
 const full = computed(() => rows.value.length >= FEES_MAX)
@@ -21,14 +19,12 @@ function add() {
   if (props.saving || full.value) return
   const row = feeRow()
   rows.value = [...rows.value, row]
-  emit('changed')
   void focusOn(`#fee-name-${row.key}`)
 }
 
 function remove(index: number) {
   if (props.saving) return
   rows.value = rows.value.filter((_, at) => at !== index)
-  emit('changed')
   void focusOn('#add-fee')
 }
 </script>

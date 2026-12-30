@@ -1,15 +1,16 @@
 <!-- The admin's home: the lenders, their borrower count and loan totals, and what can be done with them. -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import type { LenderSummary, ResetLenderPasswordResponse } from '../../shared/api'
 import { getLenders } from '../api'
 import AppDialog from '../components/AppDialog.vue'
+import DiscardDialog from '../components/DiscardDialog.vue'
 import LenderConfirmDialog, { type LenderAction } from '../components/LenderConfirmDialog.vue'
 import LenderFormDialog from '../components/LenderFormDialog.vue'
 import TemporaryPasswordDialog from '../components/TemporaryPasswordDialog.vue'
 import { calendarDate } from '../format'
-import { keepPageWhile } from '../leaveGuard'
+import { askBeforeLeaving, keepPageWhile } from '../leaveGuard'
 import { lenderFigures, putLender, type LenderRow } from '../lenderRows'
 import { lostSession } from '../lostSession'
 import { session, showToast } from '../session'
@@ -35,6 +36,8 @@ const anyUnavailable = computed(() => !!lenders.value?.some((lender) => lender.t
 const loading = ref(false)
 const loadError = ref('')
 let latest = 0
+// A page that has been left says nothing: after a sign out, its "sign in again" is no news.
+onUnmounted(() => latest++)
 
 /** `quiet` refreshes a list already on screen, and leaves it there if that fails. */
 async function load(quiet = false) {
@@ -71,15 +74,22 @@ onMounted(() => load())
 const dialog = ref<Dialog | null>(null)
 /** A dialog's request is on its way. */
 const saving = ref(false)
+/** The add or edit dialog holds something that is not saved. */
+const edited = ref(false)
+/** That dialog was asked to close with it. */
+const closing = ref(false)
 let opener: HTMLElement | null = null
 
 function open(next: Dialog, event: Event) {
   opener = event.currentTarget as HTMLElement
+  edited.value = false
   dialog.value = next
 }
 
 async function close() {
   dialog.value = null
+  edited.value = false
+  closing.value = false
   await nextTick()
   // Focus goes back where it was; the empty list's button is gone once there is a lender.
   if (opener?.isConnected && opener.offsetParent) opener.focus()
@@ -116,6 +126,28 @@ function alreadyCreated(lender: LenderSummary) {
 }
 
 keepPageWhile(() => saving.value || dialog.value?.kind === 'password')
+// After the hold above: a save on its way is waited for, not asked about.
+const { asking, keep, discard } = askBeforeLeaving(
+  () => (dialog.value?.kind === 'add' || dialog.value?.kind === 'edit') && edited.value,
+  () => saving.value,
+)
+
+/** Cancel or Escape on the add or edit dialog: typed text is not thrown away without asking. */
+function askClose() {
+  if (edited.value) closing.value = true
+  else void close()
+}
+
+function keepEditing() {
+  closing.value = false
+  keep()
+}
+
+function discardTyped() {
+  // Asked on leaving the page: go. Asked on closing the dialog: close it.
+  if (asking.value) return discard()
+  void close()
+}
 
 const statusAction = (lender: LenderSummary): LenderAction => (lender.status === 'active' ? 'suspend' : 'reactivate')
 </script>
@@ -255,8 +287,9 @@ const statusAction = (lender: LenderSummary): LenderAction => (lender.status ===
   <LenderFormDialog
     v-if="dialog?.kind === 'add' || dialog?.kind === 'edit'"
     v-model:busy="saving"
+    v-model:changed="edited"
     :lender="dialog.kind === 'edit' ? dialog.lender : undefined"
-    @close="close"
+    @close="askClose"
     @unsure="load(!!lenders)"
     @created="issued('Lender added', $event)"
     @already-created="alreadyCreated"
@@ -305,4 +338,8 @@ const statusAction = (lender: LenderSummary): LenderAction => (lender.status ===
       </button>
     </div>
   </AppDialog>
+  <!-- On top of the add or edit dialog, which keeps what was typed. -->
+  <DiscardDialog v-if="asking || closing" @keep="keepEditing" @discard="discardTyped">
+    What you typed for this lender has not been saved.
+  </DiscardDialog>
 </template>

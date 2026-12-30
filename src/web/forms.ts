@@ -110,6 +110,11 @@ function only<Field extends string>(checked: Record<Field, string | undefined>):
   return Object.fromEntries(Object.entries(checked).filter(([, error]) => error)) as Errors<Field>
 }
 
+/** Whether the lender form holds something that closing it would lose. Adding starts from empty fields. */
+export function lenderChanged(form: LenderFields, stored: LenderFields = { name: '', email: '' }): boolean {
+  return form.name.trim() !== stored.name || form.email.trim() !== stored.email
+}
+
 /** Both are trimmed, as the Worker trims them. The name is counted in code points. */
 export function lenderErrors({ name, email }: LenderFields): Errors<keyof LenderFields> {
   return only({ name: nameError(name, 'Enter the lender’s name.'), email: emailError(email) })
@@ -147,6 +152,19 @@ function addressError(typed: string): string | undefined {
   const address = typed.trim()
   if ([...address].length > ADDRESS_MAX) return 'Use an address of 200 characters or fewer.'
   if (/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(address)) return 'Remove the tab or other hidden characters from the address.'
+}
+
+/** Whether the borrower form holds something that leaving it would lose. Adding starts from empty fields. */
+export function borrowerChanged(
+  form: BorrowerFields,
+  stored: Omit<BorrowerFields, 'address'> & { address: string | null } = { name: '', email: '', mobile: '', address: '' },
+): boolean {
+  return (
+    form.name.trim() !== stored.name ||
+    form.email.trim() !== stored.email ||
+    form.mobile.trim() !== stored.mobile ||
+    form.address.trim() !== (stored.address ?? '')
+  )
 }
 
 /** All are trimmed, as the Worker trims them. */

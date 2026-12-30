@@ -1,6 +1,6 @@
 <!-- Finds one of the lender's borrowers, for a new loan. -->
 <script setup lang="ts">
-import { nextTick, onMounted, ref, useTemplateRef } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import type { BorrowerListResponse } from '../../shared/api'
 import { searchBorrowers } from '../api'
@@ -17,6 +17,8 @@ const shown = ref<{ list: BorrowerListResponse; search: string } | null>(null)
 const loading = ref(false)
 const loadError = ref('')
 let latest = 0
+// A page that has been left says nothing: after a sign out, its "sign in again" is no news.
+onUnmounted(() => latest++)
 
 async function load(search: string) {
   const call = ++latest

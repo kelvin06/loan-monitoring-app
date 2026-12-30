@@ -1,6 +1,6 @@
 <!-- The lender's loans: latest release first, found by borrower, filtered by status, a page at a time. -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue'
 import { useRouter } from 'vue-router'
 import type { LoanListItem, LoanListResponse, LoanStatus } from '../../shared/api'
 import { searchLoans } from '../api'
@@ -27,6 +27,8 @@ const shown = ref<{ list: LoanListResponse; search: string; status: LoanStatus |
 const loading = ref(false)
 const loadError = ref('')
 let latest = 0
+// A page that has been left says nothing: after a sign out, its "sign in again" is no news.
+onUnmounted(() => latest++)
 
 const list = computed(() => shown.value?.list ?? null)
 const unfiltered = computed(() => !!shown.value && !shown.value.search && !shown.value.status)
