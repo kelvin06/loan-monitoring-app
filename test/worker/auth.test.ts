@@ -263,7 +263,7 @@ describe('sessions', () => {
   it('sets a locked-down cookie and stores only its hash', async () => {
     const res = await signIn('tama23@example.com')
     const header = res.headers.get('set-cookie')!
-    expect(header).toMatch(/^session=[A-Za-z0-9_-]{43};/)
+    expect(header).toMatch(/^__Host-session=[A-Za-z0-9_-]{43};/)
     for (const part of ['HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/', 'Max-Age=43200']) {
       expect(header).toContain(part)
     }
@@ -280,7 +280,7 @@ describe('sessions', () => {
     const cookie = await cookieFor('tama23@example.com')
     await signOut(cookie)
     const answers = []
-    for (const sent of [undefined, `session=${'A'.repeat(43)}`, cookie.slice(0, -1), 'session=', cookie]) {
+    for (const sent of [undefined, `__Host-session=${'A'.repeat(43)}`, cookie.slice(0, -1), '__Host-session=', cookie]) {
       const res = await me(sent)
       answers.push([res.status, await res.text()])
     }
@@ -311,7 +311,7 @@ describe('sessions', () => {
       const res = await signOut(cookie)
       expect(res.status).toBe(200)
       expect(await res.json()).toEqual({ ok: true })
-      expect(res.headers.get('set-cookie')).toMatch(/^session=;.*Max-Age=0/)
+      expect(res.headers.get('set-cookie')).toMatch(/^__Host-session=;.*Max-Age=0/)
     }
     expect((await me(first)).status).toBe(401)
     expect((await me(second)).status).toBe(200)
@@ -729,9 +729,42 @@ describe('every route, as every caller', () => {
     'GET /api/auth/me': { expect: signedIn },
   }
 
+  // Hono registers middleware, the 405 answers and app.all() alike as ALL, so those are counted one by
+  // one: a new one, on a new path or an old one, fails here until it is added.
+  const every = [
+    'ALL /*', // error catch-all
+    'ALL /api/*', // Cache-Control
+    'ALL /api/*', // Origin
+    'ALL /api/*', // clock
+    'ALL /api/health', // 405
+    'ALL /api/auth/sign-in', // 405
+    'ALL /api/auth/sign-out', // 405
+    'ALL /api/auth/change-password', // 405
+    'ALL /api/auth/me', // 405
+  ]
+
+  const unlisted = (routes: { method: string; path: string }[]) => {
+    const left = [...every]
+    return routes
+      .map((r) => `${r.method} ${r.path}`)
+      .filter((route) => {
+        if (!route.startsWith('ALL ')) return !(route in table)
+        const at = left.indexOf(route)
+        if (at >= 0) left.splice(at, 1)
+        return at < 0
+      })
+  }
+
   it('lists exactly the routes the app has', () => {
-    const routes = app.routes.filter((r) => r.method !== 'ALL').map((r) => `${r.method} ${r.path}`)
-    expect([...new Set(routes)].sort()).toEqual(Object.keys(table).sort())
+    expect(unlisted(app.routes)).toEqual([])
+    const registered = new Set(app.routes.map((r) => `${r.method} ${r.path}`))
+    expect([...Object.keys(table), ...every].filter((route) => !registered.has(route))).toEqual([])
+  })
+
+  it.each(['/api/leak', '/api/auth/me', '/api/*'])('notices a route added with app.all on %s', (path) => {
+    const changed = createApp()
+    changed.all(path, (c) => c.json({}))
+    expect(unlisted(changed.routes)).toEqual([`ALL ${path}`])
   })
 
   it.each(Object.keys(table))('%s', async (route) => {

@@ -5,7 +5,11 @@ import { sessionContext, tokenHashOf } from './auth'
 import type { AppEnv } from './env'
 import { apiError } from './errors'
 
-export const SESSION_COOKIE = 'session'
+/**
+ * The __Host- prefix makes browsers refuse the cookie unless it is Secure, has Path=/ and no Domain, so
+ * another subdomain cannot plant one.
+ */
+export const SESSION_COOKIE = '__Host-session'
 
 /** Writes are accepted only from the app's own pages. /api/health takes no write at all. */
 export const sameOrigin = createMiddleware<AppEnv>(async (c, next) => {

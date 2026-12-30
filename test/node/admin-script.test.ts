@@ -14,6 +14,8 @@ const require = createRequire(import.meta.url)
 const wrangler = join(dirname(require.resolve('wrangler/package.json')), 'bin', 'wrangler.js')
 const secret = 'fake-admin-script-test-value-0123456789'
 let state: string
+/** The script's own temp folder here: the system one is shared with every other run on this machine. */
+let temp: string
 
 const base = { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' }
 
@@ -36,12 +38,12 @@ function admin(args: string[], env: NodeJS.ProcessEnv = { ...base, APP_SECRET: s
   return spawnSync(process.execPath, ['scripts/admin.mjs', ...args, '--persist-to', state], {
     cwd: root,
     encoding: 'utf8',
-    env,
+    env: { ...env, TEMP: temp, TMP: temp, TMPDIR: temp },
   })
 }
 
 const printed = (output: string) => /^Temporary password: (\S+)$/m.exec(output)![1]!
-const sqlFolders = () => readdirSync(tmpdir()).filter((name) => name.startsWith('loan-app-sql-'))
+const sqlFolders = () => readdirSync(temp).filter((name) => name.startsWith('loan-app-sql-'))
 
 async function matches(password: string) {
   const [row] = rows("SELECT password_hash, password_salt, hash_cost FROM accounts WHERE role = 'admin'")
@@ -51,9 +53,12 @@ async function matches(password: string) {
 
 beforeAll(() => {
   state = mkdtempSync(join(tmpdir(), 'loan-app-admin-'))
+  temp = mkdtempSync(join(tmpdir(), 'loan-app-admin-temp-'))
   d1('migrations', 'apply', 'loan-app')
 })
-afterAll(() => rmSync(state, { recursive: true, force: true, maxRetries: 5 }))
+afterAll(() => {
+  for (const folder of [state, temp]) rmSync(folder, { recursive: true, force: true, maxRetries: 5 })
+})
 
 // The steps build on each other.
 describe('scripts/admin.mjs', () => {
@@ -89,14 +94,13 @@ describe('scripts/admin.mjs', () => {
   })
 
   it('creates the one admin with a temporary password shown once', async () => {
-    const before = sqlFolders()
     const result = admin(['create', '--email', email])
     expect(result.status).toBe(0)
     first = printed(result.stdout)
     expect(result.stdout.split(first)).toHaveLength(2)
     expect(first).toMatch(/^[a-z2-9]{4}(-[a-z2-9]{4}){3}$/)
     expect(await matches(first)).toBe(true)
-    expect(sqlFolders()).toEqual(before)
+    expect(sqlFolders()).toEqual([])
 
     const [row] = rows('SELECT * FROM accounts')
     expect(row).toMatchObject({ role: 'admin', email, lender_id: null, must_change_password: 1 })
