@@ -23,3 +23,4 @@ export function throttleKey(secret: string, kind: 'account' | 'source', ...parts
 export function normaliseLogin(lenderCode: string, email: string): { code: string; email: string }
 export function sha256Hex(text: string): Promise<string>
 export function newTemporaryPassword(): string
+export function newLenderCode(): string

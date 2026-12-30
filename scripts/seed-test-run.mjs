@@ -78,6 +78,18 @@ await run(async () => {
   await borrower('SHUT23', 'Ana Other', 'ana@example.com', 'ready', 'borrower of a suspended lender')
   statements.push(`UPDATE lenders SET status = 'suspended' WHERE code = 'SHUT23'`)
 
+  lender('NEAT23', 'Second Lending')
+  await account('lender', 'second@example.com', 'ready', 'NEAT23', 'no borrowers, password never reset')
+
+  lender('PAST23', 'Past Lending')
+  await account('lender', 'past@example.com', 'expired', 'PAST23', 'temporary password expired: reset it')
+
+  // So that one lender has a "last reset" to show.
+  statements.push(
+    `UPDATE accounts SET password_reset_at = ${now - 3 * 24 * 60 * 60}
+     WHERE role = 'lender' AND lender_id = ${lenderId('DEMA23')}`,
+  )
+
   write(where, statements)
   console.log('Test run database rebuilt. Invented accounts (passwords are new on every run):')
   console.table(logins)

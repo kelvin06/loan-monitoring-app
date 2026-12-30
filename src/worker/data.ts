@@ -3,7 +3,8 @@
 // and scope by ctx.lenderId / ctx.borrowerId, never by an id from the request.
 // The only functions without a context are the ones that run before there is one (sign-in, lockout,
 // session lookup, sign-out).
-import type { Role } from '../shared/api'
+// The admin functions are the one place that takes a lender id; each checks ctx.role first.
+import type { LenderStatus, LenderSummary, Role } from '../shared/api'
 import type { PasswordHash } from './credentials.mjs'
 
 /** Who is asking. Built from the session by the middleware, never from the request. */
@@ -260,4 +261,199 @@ export async function forgiveAttempt(
       .prepare(`DELETE FROM sign_in_throttle WHERE kind = 'source' AND key_hash = ?1 AND failures = 0`)
       .bind(attempt.sourceKey),
   ])
+}
+
+// Lenders, as the admin manages them. Borrowers are counted and never read.
+
+function adminOnly(ctx: Ctx): void {
+  if (ctx.role !== 'admin') throw new Error('admin only')
+}
+
+const LENDER_SUMMARY = `SELECT l.id, l.code, l.name, a.email, l.status,
+    (SELECT count(*) FROM borrowers b WHERE b.lender_id = l.id) AS borrowerCount
+  FROM lenders l JOIN accounts a ON a.lender_id = l.id AND a.role = 'lender'`
+
+export async function listLenders(db: D1Database, ctx: Ctx): Promise<LenderSummary[]> {
+  adminOnly(ctx)
+  const { results } = await db.prepare(`${LENDER_SUMMARY} ORDER BY l.name COLLATE NOCASE, l.id`).all<LenderSummary>()
+  return results
+}
+
+export function getLender(db: D1Database, ctx: Ctx, lenderId: number): Promise<LenderSummary | null> {
+  adminOnly(ctx)
+  return db.prepare(`${LENDER_SUMMARY} WHERE l.id = ?1`).bind(lenderId).first<LenderSummary>()
+}
+
+export function findLenderByRequestKey(db: D1Database, ctx: Ctx, requestKey: string): Promise<LenderSummary | null> {
+  adminOnly(ctx)
+  return db.prepare(`${LENDER_SUMMARY} WHERE l.request_key = ?1`).bind(requestKey).first<LenderSummary>()
+}
+
+/** Whether the admin or a lender other than `exceptLenderId` signs in with this email. */
+export async function staffEmailTaken(
+  db: D1Database,
+  ctx: Ctx,
+  email: string,
+  exceptLenderId: number | null = null,
+): Promise<boolean> {
+  adminOnly(ctx)
+  const row = await db
+    .prepare(
+      `SELECT 1 FROM accounts WHERE email = ?1 AND role IN ('admin', 'lender')
+         AND (?2 IS NULL OR lender_id IS NOT ?2)`,
+    )
+    .bind(email, exceptLenderId)
+    .first()
+  return row !== null
+}
+
+export async function lenderCodeTaken(db: D1Database, ctx: Ctx, code: string): Promise<boolean> {
+  adminOnly(ctx)
+  return (await db.prepare('SELECT 1 FROM lenders WHERE code = ?1').bind(code).first()) !== null
+}
+
+/**
+ * The lender, its login with a temporary password and the audit row, all or nothing. Throws when the
+ * database refuses: code, request key or email already used.
+ */
+export async function insertLender(
+  db: D1Database,
+  ctx: Ctx,
+  lender: {
+    code: string
+    name: string
+    email: string
+    requestKey: string
+    password: PasswordHash
+    now: number
+    expiresAt: number
+  },
+): Promise<void> {
+  adminOnly(ctx)
+  const { password, requestKey, now } = lender
+  await db.batch([
+    db
+      .prepare('INSERT INTO lenders (code, name, request_key, created_at) VALUES (?1, ?2, ?3, ?4)')
+      .bind(lender.code, lender.name, requestKey, now),
+    db
+      .prepare(
+        `INSERT INTO accounts (role, lender_id, email, password_hash, password_salt, hash_algorithm, hash_cost,
+           must_change_password, temp_expires_at, password_set_at, created_at)
+         SELECT 'lender', id, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?8 FROM lenders WHERE request_key = ?1`,
+      )
+      .bind(
+        requestKey,
+        lender.email,
+        password.hash,
+        password.salt,
+        password.algorithm,
+        password.cost,
+        lender.expiresAt,
+        now,
+      ),
+    db
+      .prepare(
+        `INSERT INTO audit_log (at, actor_account_id, action, lender_id, record_type, record_id)
+         SELECT ?2, ?3, 'lender.create', id, 'lender', id FROM lenders WHERE request_key = ?1`,
+      )
+      .bind(requestKey, now, ctx.accountId),
+  ])
+}
+
+/**
+ * Saves name and login email with the audit row. The audit row is written first, from the stored
+ * values, and only if one of them differs. A trigger ends the sessions when the email changes by more
+ * than case. Throws when the database refuses the email.
+ */
+export async function updateLender(
+  db: D1Database,
+  ctx: Ctx,
+  lenderId: number,
+  change: { name: string; email: string; now: number },
+): Promise<void> {
+  adminOnly(ctx)
+  const { name, email, now } = change
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO audit_log (at, actor_account_id, action, lender_id, record_type, record_id,
+           old_values, new_values)
+         SELECT ?4, ?5, 'lender.update', l.id, 'lender', l.id,
+           json_object('name', l.name, 'email', a.email), json_object('name', ?2, 'email', ?3)
+         FROM lenders l JOIN accounts a ON a.lender_id = l.id AND a.role = 'lender'
+         WHERE l.id = ?1 AND (l.name <> ?2 OR a.email <> ?3 COLLATE BINARY)`,
+      )
+      .bind(lenderId, name, email, now, ctx.accountId),
+    db.prepare('UPDATE lenders SET name = ?2 WHERE id = ?1 AND name <> ?2').bind(lenderId, name),
+    db
+      .prepare(`UPDATE accounts SET email = ?2 WHERE lender_id = ?1 AND role = 'lender' AND email <> ?2 COLLATE BINARY`)
+      .bind(lenderId, email),
+  ])
+}
+
+/**
+ * Suspends or reactivates, with the audit row; nothing happens if the lender is already there. A
+ * trigger ends the lender's own sessions on suspension.
+ */
+export async function setLenderStatus(
+  db: D1Database,
+  ctx: Ctx,
+  lenderId: number,
+  status: LenderStatus,
+  now: number,
+): Promise<void> {
+  adminOnly(ctx)
+  const action = status === 'suspended' ? 'lender.suspend' : 'lender.reactivate'
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO audit_log (at, actor_account_id, action, lender_id, record_type, record_id)
+         SELECT ?3, ?4, ?5, id, 'lender', id FROM lenders WHERE id = ?1 AND status <> ?2`,
+      )
+      .bind(lenderId, status, now, ctx.accountId, action),
+    db.prepare('UPDATE lenders SET status = ?2 WHERE id = ?1 AND status <> ?2').bind(lenderId, status),
+  ])
+}
+
+/**
+ * Gives the lender's account a new temporary password: a trigger ends its sessions. In the same batch
+ * the audit row is written and the account's lockout counter (not the source counter) is cleared.
+ */
+export async function resetLenderPassword(
+  db: D1Database,
+  ctx: Ctx,
+  lenderId: number,
+  reset: { password: PasswordHash; lockoutKey: string; now: number; expiresAt: number },
+): Promise<void> {
+  adminOnly(ctx)
+  const { password, now } = reset
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE accounts SET password_hash = ?2, password_salt = ?3, hash_algorithm = ?4, hash_cost = ?5,
+           must_change_password = 1, temp_expires_at = ?6, password_set_at = ?7, password_reset_at = ?7
+         WHERE lender_id = ?1 AND role = 'lender'`,
+      )
+      .bind(lenderId, password.hash, password.salt, password.algorithm, password.cost, reset.expiresAt, now),
+    db
+      .prepare(
+        `INSERT INTO audit_log (at, actor_account_id, action, lender_id, record_type, record_id)
+         SELECT ?3, ?4, 'password.reset', lender_id, 'account', id
+         FROM accounts WHERE lender_id = ?1 AND role = 'lender' AND password_hash = ?2`,
+      )
+      .bind(lenderId, password.hash, now, ctx.accountId),
+    db.prepare(`DELETE FROM sign_in_throttle WHERE kind = 'account' AND key_hash = ?1`).bind(reset.lockoutKey),
+  ])
+}
+
+/** The signed-in lender's own record. */
+export function ownLender(db: D1Database, ctx: Ctx) {
+  return db
+    .prepare(
+      `SELECT l.name, l.code, l.status, a.password_reset_at AS passwordResetAt
+       FROM accounts a JOIN lenders l ON l.id = a.lender_id
+       WHERE a.id = ?1 AND l.id = ?2`,
+    )
+    .bind(ctx.accountId, ctx.lenderId)
+    .first<{ name: string; code: string; status: LenderStatus; passwordResetAt: number | null }>()
 }

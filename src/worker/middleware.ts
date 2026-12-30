@@ -2,6 +2,7 @@
 import { getCookie } from 'hono/cookie'
 import { createMiddleware } from 'hono/factory'
 import { sessionContext, tokenHashOf } from './auth'
+import type { Role } from '../shared/api'
 import type { AppEnv } from './env'
 import { apiError } from './errors'
 
@@ -32,6 +33,14 @@ export function requireSession(options: { allowTemporary?: boolean } = {}) {
     if (ctx.mustChangePassword && !options.allowTemporary) return apiError(c, 'password_change_required')
     c.set('ctx', ctx)
     c.set('tokenHash', tokenHash)
+    await next()
+  })
+}
+
+/** Goes after requireSession. */
+export function requireRole(role: Role) {
+  return createMiddleware<AppEnv>(async (c, next) => {
+    if (c.var.ctx.role !== role) return apiError(c, 'forbidden')
     await next()
   })
 }
