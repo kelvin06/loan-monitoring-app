@@ -38,7 +38,7 @@ A borrower's name, mobile and address are on `borrowers`. The login email is onl
 
 ### What only the Worker checks
 
-The database does not compute money. The Worker checks these with the calculation engine (`calculation-engine.md`); of the entries, only cancellation has a route so far:
+The database does not compute money. The Worker checks these with the calculation engine (`calculation-engine.md`); each entry route runs the engine's check before it writes:
 
 - Schedule amounts and due dates follow the flat or diminishing rules.
 - A payment is not above the total owed on its date; a backdated payment leaves no money without an instalment (U4).
@@ -189,6 +189,23 @@ Every loan route is lender only, on that lender's own loans; another role gets 4
 - **Audit:** `loan.create` (record type `loan`) holds the money terms, dates and fees with their names, and no borrower name or contact. `loan.cancel` holds only the date; the reason stays on the loan entry.
 - **Session or suspension ending during a write:** both writes are conditional on the asking session still existing, so they write nothing and answer 401.
 - **Cost, not measured on a Worker:** the list reads every matching loan's head row on each request, and with a status filter replays all of them.
+
+### Entries, as built
+
+Lender only, on that lender's own loans, with the same 403, 401 and 404 answers as the loan routes. Each of payment, payoff and reversal has a preview and a write under `/api/loans/:id`; the contract is in `src/shared/api.ts`, the rules in `src/worker/entries.ts`.
+
+- **Preview** writes nothing, is judged by the same function as the write (same refusals) and answers the date, cash, discount, allocation, total owed and status before and after, and the loan's highest `seq` (0 with no entry).
+- **Confirm** sends back that `seq` and, for a payoff, the previewed cash. If either no longer matches, the answer is 409 `loan_changed` and nothing is written. The entry is inserted with `seq + 1` as a bound value.
+- **Double submission:** the request key (shared with cancel, per lender) is looked up before anything is judged. The same key with the same loan, type and typed values answers with the ledger, writing nothing; anything else answers 409 `request_key_conflict` with `error.loanId`.
+- **Dates and reasons:** a payment and a payoff carry the lender's date; a reversal is dated today in Manila by the server. Discount and reversal reasons follow the cancel reason rule; a payoff with no discount stores none. A reversal preview needs the reason too.
+- **Entry of another loan** on a reversal answers 404 `not_found`.
+- **A loan that cannot be calculated** answers 500 and nothing is written.
+- **Audit:** `payment.record`, `payoff.record` and `entry.reverse` (record type `loan_event`, record id the entry) hold `date`, `cashCentavos`, `discountCentavos` and `targetEntryId`; no reason text and nothing about the borrower.
+- **Session or suspension ending during a write:** nothing is written and the answer is 401.
+
+### Lender's due list, as built
+
+`GET /api/lender/due` lists every instalment that is due today or overdue (grace days count as overdue) as of today in Manila, with what is unpaid including penalty, oldest due date first, and both totals. Paid instalments and cancelled loans are left out. A loan that cannot be calculated is named in `uncalculated` so that the screen can say so. It reads and replays every loan of the lender on each request (four queries, however many loans); not measured on a Worker.
 
 ## Sign-in and passwords
 

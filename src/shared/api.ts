@@ -42,6 +42,19 @@
 //   GET  /api/loans/:id                                            -> LoanLedgerResponse
 //   POST /api/loans/:id/cancel              CancelLoanRequest      -> LoanLedgerResponse
 // A borrower or loan id that is not the lender's own answers 404 `not_found`, whatever the body.
+//
+// Entries (lender only, same refusals and 404). A preview writes nothing, gives the refusals the write
+// would give and returns the `seq` that the write must send back. A write whose `seq` (and, for a
+// payoff, cash) no longer matches the loan answers 409 `loan_changed` and writes nothing: preview again.
+//   POST /api/loans/:id/payments/preview                  PaymentPreviewRequest  -> EntryPreviewResponse
+//   POST /api/loans/:id/payments                          RecordPaymentRequest   -> LoanLedgerResponse
+//   POST /api/loans/:id/payoff/preview                    PayoffPreviewRequest   -> PayoffPreviewResponse
+//   POST /api/loans/:id/payoff                            RecordPayoffRequest    -> LoanLedgerResponse
+//   POST /api/loans/:id/entries/:entryId/reverse/preview  ReversalPreviewRequest -> EntryPreviewResponse
+//   POST /api/loans/:id/entries/:entryId/reverse          ReverseEntryRequest    -> LoanLedgerResponse
+//
+// Lender only:
+//   GET  /api/lender/due                                                        -> DueListResponse
 
 export interface HealthResponse {
   ok: true
@@ -508,6 +521,92 @@ export interface CancelLoanRequest {
   requestKey: string
 }
 
+export interface PaymentPreviewRequest {
+  /** The day the money was paid, today in Manila or earlier. */
+  date: string
+  amountCentavos: number
+}
+
+/** What a preview gave, sent back with the typed values. */
+export interface Confirmation {
+  /** `seq` of the preview. */
+  seq: number
+  /** One per confirmation, resent on retry. */
+  requestKey: string
+}
+
+export interface RecordPaymentRequest extends PaymentPreviewRequest, Confirmation {}
+
+export interface PayoffPreviewRequest {
+  date: string
+  /** 0 up to what is owed on the date. */
+  discountCentavos: number
+  /** Needed when the discount is above 0 (same rule as a cancel reason); not kept when it is 0. */
+  reason?: string
+}
+
+export interface RecordPayoffRequest extends PayoffPreviewRequest, Confirmation {
+  /** `cashCentavos` of the preview. */
+  cashCentavos: number
+}
+
+/** The reversal is dated today in Manila by the server. */
+export interface ReversalPreviewRequest {
+  reason: string
+}
+
+export interface ReverseEntryRequest extends ReversalPreviewRequest, Confirmation {}
+
+/** The whole loan as of today. */
+export interface LoanStanding {
+  status: LoanStatus
+  totalOwedCentavos: number
+}
+
+export interface EntryPreviewResponse {
+  asOf: string
+  /** The loan's highest entry number (0 with no entry): send it back to confirm. */
+  seq: number
+  /** The date of the entry that would be recorded. */
+  date: string
+  /** Of the new payment or payoff; for a reversal, of the entry being undone. */
+  cashCentavos: number
+  discountCentavos: number
+  /** Where the new entry would go; for a reversal, where the undone entry went. */
+  allocation: { cash: LedgerShare[]; discount: LedgerShare[] }
+  before: LoanStanding
+  after: LoanStanding
+}
+
+export interface PayoffPreviewResponse extends EntryPreviewResponse {
+  /** What is owed on the payoff date: cash plus discount. */
+  owedCentavos: number
+}
+
+/** An instalment that is due today or overdue (in its grace days too). */
+export interface DueInstalment {
+  loanId: number
+  borrowerId: number
+  borrowerName: string
+  number: number
+  instalmentCount: number
+  dueDate: string
+  status: 'due_today' | 'overdue'
+  /** Still unpaid, penalty included. */
+  unpaidCentavos: number
+  unpaidPenaltyCentavos: number
+}
+
+export interface DueListResponse {
+  asOf: string
+  /** Oldest due date first. Cancelled loans and paid instalments are left out. */
+  instalments: DueInstalment[]
+  dueTodayCentavos: number
+  overdueCentavos: number
+  /** Loans that cannot be calculated: say so on screen. Their amounts are in neither list nor totals. */
+  uncalculated: { loanId: number; borrowerId: number; borrowerName: string }[]
+}
+
 export type ApiErrorCode =
   | 'invalid_request' // 400: missing or wrongly typed fields, not JSON
   | 'invalid_method' // 400: settings interest method
@@ -534,8 +633,20 @@ export type ApiErrorCode =
   | 'first_due_not_due_day'
   | 'principal_part_not_positive'
   | 'negative_interest'
-  | 'invalid_reason' // 400: cancel reason
-  | 'loan_cancelled' // 409: already cancelled
+  | 'invalid_reason' // 400: cancel, discount or reversal reason
+  | 'invalid_amount' // 400: payment amount or payoff discount
+  | 'date_in_future' // 400: entry date
+  | 'date_before_release' // 400: entry date
+  | 'amount_above_owed' // 400: payment above what was owed on its date
+  | 'discount_above_owed' // 400
+  | 'nothing_owed' // 409: payment or payoff on a fully paid loan
+  | 'loan_has_payoff' // 409: reverse the payoff first
+  | 'payoff_before_payment' // 409: payoff dated before the latest payment
+  | 'would_leave_excess' // 409: backdated payment that leaves a later one without an instalment
+  | 'entry_not_reversible' // 409
+  | 'entry_already_reversed' // 409
+  | 'loan_changed' // 409: the loan changed since the preview; nothing was written
+  | 'loan_cancelled' // 409: cancel, payment or reversal on a cancelled loan
   | 'loan_has_payments' // 409: cancel with an active payment or payoff
   | 'request_key_conflict' // 409: the requestKey belongs to something else
   | 'invalid_name' // 400: lender or borrower name

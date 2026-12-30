@@ -69,6 +69,10 @@ A lender saves its loan defaults: interest method, monthly rate, penalty percent
 
 A lender creates a loan for one of its borrowers, prefilled from its settings and editable, and sees the schedule before saving. The release date is today or up to 5 years back, with a warning when it is past. A saved loan cannot be changed. The loan list searches by borrower and filters by Active, Fully paid or Cancelled; a loan's ledger shows its terms, fees, schedule, entries and totals as of today in Manila. A wrong loan with no active payment is cancelled with a reason, for good.
 
+## Payments and the due list
+
+A lender records a payment (amount and date), pays a loan off (date, optional discount with a reason; the cash is worked out) and reverses a wrong payment or payoff with a reason. Each shows its figures first and records only if the loan has not changed since. Entries are never edited or deleted. The due list shows instalments due today and overdue.
+
 ## Sign-in rules
 
 - Borrowers type their lender's code, email and password. Lenders and the admin leave the code empty.

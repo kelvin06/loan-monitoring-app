@@ -11,7 +11,7 @@ import {
 } from '../../src/worker/credentials.mjs'
 import { changeOwnPassword, createSession } from '../../src/worker/data'
 import { sourceOf } from '../../src/worker/lockout'
-import { accountRow, insert, makeLender, makeLoan, now, scalar, sql, type Lender } from './seed'
+import { accountRow, insert, makeLender, makeEvent, makeLoan, now, scalar, sql, type Lender } from './seed'
 
 const origin = 'http://app.test'
 const PASSWORD = 'correct horse battery'
@@ -725,6 +725,8 @@ describe('every route, as every caller', () => {
   const ownerOnly = { ...all(403), signedOut: 401, lender: 200, otherLender: 404 }
   const bothLenders = { ...all(403), signedOut: 401, lender: 200, otherLender: 200 }
   const person = { name: 'Route Person', email: 'route@example.com', mobile: '09001234567', address: '' }
+  const money = { date: '2026-01-15', amountCentavos: 100 }
+  const payoff = { date: '2026-01-15', discountCentavos: 0 }
   const loanTerms = {
     loanAmountCentavos: 1000000,
     downPaymentCentavos: 0,
@@ -778,6 +780,20 @@ describe('every route, as every caller', () => {
     'POST /api/loans/search': { body: {}, expect: bothLenders },
     'GET /api/loans/:id': { expect: ownerOnly },
     'POST /api/loans/:id/cancel': { body: { reason: 'entered twice', requestKey: 'route-table-key' }, expect: ownerOnly },
+    // A reverse route gets a payment on the loan first, as its ':entryId'; the others find none.
+    'POST /api/loans/:id/payments/preview': { body: money, expect: ownerOnly },
+    'POST /api/loans/:id/payments': { body: { ...money, seq: 0, requestKey: 'route-table-key' }, expect: ownerOnly },
+    'POST /api/loans/:id/payoff/preview': { body: payoff, expect: ownerOnly },
+    'POST /api/loans/:id/payoff': {
+      body: { ...payoff, cashCentavos: 1300000, seq: 0, requestKey: 'route-table-key' },
+      expect: ownerOnly,
+    },
+    'POST /api/loans/:id/entries/:entryId/reverse/preview': { body: { reason: 'wrong loan' }, expect: ownerOnly },
+    'POST /api/loans/:id/entries/:entryId/reverse': {
+      body: { reason: 'wrong loan', seq: 1, requestKey: 'route-table-key' },
+      expect: ownerOnly,
+    },
+    'GET /api/lender/due': { expect: bothLenders },
   }
 
   // Hono registers middleware, the 405 answers and app.all() alike as ALL, so those are counted one by
@@ -809,6 +825,13 @@ describe('every route, as every caller', () => {
     'ALL /api/loans/search', // 405
     'ALL /api/loans/:id', // 405
     'ALL /api/loans/:id/cancel', // 405
+    'ALL /api/loans/:id/payments/preview', // 405
+    'ALL /api/loans/:id/payments', // 405
+    'ALL /api/loans/:id/payoff/preview', // 405
+    'ALL /api/loans/:id/payoff', // 405
+    'ALL /api/loans/:id/entries/:entryId/reverse/preview', // 405
+    'ALL /api/loans/:id/entries/:entryId/reverse', // 405
+    'ALL /api/lender/due', // 405
   ]
 
   const unlisted = (routes: { method: string; path: string }[]) => {
@@ -853,7 +876,9 @@ describe('every route, as every caller', () => {
     await insert('accounts', accountRow('borrower', 'target@example.com', l1.id, target)).run()
     const loan = await makeLoan(l1, { borrowerId: target })
     const id = path.startsWith('/api/borrowers/') ? target : path.startsWith('/api/loans/') ? loan : third.id
-    const url = path.replace(':id', String(id))
+    // Dated on the release date, so that a later payment or payoff can still be dated that day.
+    const entry = path.includes(':entryId') ? await makeEvent(l1, loan, { date: '2026-01-15' }) : 0
+    const url = path.replace(':id', String(id)).replace(':entryId', String(entry))
 
     const callers: Record<Caller, () => Promise<string | undefined>> = {
       signedOut: async () => undefined,

@@ -745,7 +745,7 @@ describe('the seeded loans', () => {
             ...loan,
             principal: loan.loanAmount - loan.downPayment,
             instalmentCount: 6,
-            entries: loan.entries.map((entry) => ({ ...entry, id: entry.seq, targetId: null })),
+            entries: loan.entries.map((entry) => ({ ...entry, id: entry.seq, targetId: entry.targetSeq })),
           }))
       expect([today, lenderTotals(books('DEMA23'), today)]).toEqual([today, demo])
       expect([today, lenderTotals(books('SHUT23'), today)]).toEqual([today, shut])

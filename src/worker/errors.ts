@@ -45,6 +45,31 @@ const errors: Record<ApiErrorCode, { status: ContentfulStatusCode; message: stri
     message: 'These terms give an instalment with negative interest. Change the amount, rate or term.',
   },
   invalid_reason: { status: 400, message: 'Enter a reason of 1 to 500 characters that can be seen.' },
+  invalid_amount: { status: 400, message: 'Enter an amount above 0, with at most two decimals.' },
+  date_in_future: { status: 400, message: 'The date cannot be in the future.' },
+  date_before_release: { status: 400, message: 'The date cannot be before the release date.' },
+  amount_above_owed: { status: 400, message: 'The amount is more than what was owed on that date.' },
+  discount_above_owed: { status: 400, message: 'The discount is more than what is owed on that date.' },
+  nothing_owed: {
+    status: 409,
+    message: 'This loan is fully paid. To enter an earlier payment, reverse the later payment or the payoff first.',
+  },
+  loan_has_payoff: { status: 409, message: 'This loan was paid off. Reverse the payoff first.' },
+  payoff_before_payment: {
+    status: 409,
+    message: 'The payoff date cannot be before the latest payment. Use that date or later, or reverse the payment first.',
+  },
+  would_leave_excess: {
+    status: 409,
+    message:
+      'With this payment, part of a later payment would have no instalment to go to. Reverse the later payment first, then record this one.',
+  },
+  entry_not_reversible: { status: 409, message: 'Only a payment or payoff can be reversed.' },
+  entry_already_reversed: { status: 409, message: 'This entry is already reversed.' },
+  loan_changed: {
+    status: 409,
+    message: 'This loan changed after the figures were shown. Nothing was recorded. Check the new figures.',
+  },
   loan_cancelled: { status: 409, message: 'This loan is already cancelled.' },
   loan_has_payments: { status: 409, message: 'This loan has payments. Reverse them before cancelling it.' },
   request_key_conflict: { status: 409, message: 'This form was already used. Check the loan before trying again.' },
