@@ -2,22 +2,37 @@
 
 Lending records for lenders and their borrowers, in Philippine pesos. Vue web app and a TypeScript API (Hono) in one Cloudflare Worker, with a D1 (SQLite) database.
 
-So far: sign-in, sign-out and password change for the admin, lenders and borrowers, the admin's management of lenders, each lender's management of its borrowers, loan defaults and loans (create, list, ledger, cancel), payments and undoing the latest one, the lender's list of what is due, and the calculation engine with the totals on the admin list and on borrowers. Borrowers cannot see their loans in the app yet. It runs **locally only**: no Cloudflare account, login or deploy is needed.
+So far: sign-in, sign-out and password change for the admin, lenders and borrowers, the admin's management of lenders, each lender's management of its borrowers, loan defaults and loans (create, list, ledger, cancel), payments and undoing the latest one, the lender's list of what is due, the borrower's own list of loans and view-only ledger, and the calculation engine with the totals on the admin list and on borrowers. It runs **locally only**: no Cloudflare account, login or deploy is needed.
+
+User guides: [admin](docs/guide-admin.md), [lender](docs/guide-lender.md), [borrower](docs/guide-borrower.md). Read [known issues and limits](docs/known-issues.md) before you rely on it.
 
 ## Run it
 
-Needs Node 22.12 or newer and npm.
+Needs Node 22.12 or newer and npm. Do these in order.
 
-```sh
-npm ci
-npm run db:migrate
-```
+1. Install:
 
-Then make the secret and the admin (both once, below), and start the app:
+   ```sh
+   npm ci
+   ```
 
-```sh
-npm run dev
-```
+2. Create the local database:
+
+   ```sh
+   npm run db:migrate
+   ```
+
+3. Make the secret, once ([The secret](#the-secret)).
+4. Create the admin, once ([The admin account](#the-admin-account)).
+5. Start the app:
+
+   ```sh
+   npm run dev
+   ```
+
+To only try the app with invented data, you need step 1 and the [test run mode](#test-run-mode-invented-data).
+
+`npm ci` may warn that the install scripts of `esbuild` and `workerd` were not run or are not covered by `allowScripts`. The build and the tests still worked.
 
 `db:migrate` creates the local database under `.wrangler/` and applies `migrations/`. If it asks to continue, answer `y`. Open the address that `npm run dev` prints (normally http://localhost:5173). The app opens on the sign-in page. `/api/health` answers `{"ok":true,"db":true}` when the database is ready, and 503 if the migration has not been applied.
 
@@ -31,7 +46,7 @@ node -e "require('fs').writeFileSync('.dev.vars', 'APP_SECRET=' + require('crypt
 
 - **Losing or changing this secret breaks every password.** Keep a copy somewhere safe. After a change, the admin needs `reset` and everyone else a new temporary password.
 - Without it (or with a shorter one) sign-in and password change answer "not available" and the server log says why.
-- `npm run build` and `npm run preview` **copy `.dev.vars` into `dist/loan_app/`**. `dist/` is not committed and the browser is not served that folder, but do not share or upload it. Delete `dist/` when you are done with it.
+- `npm run build` and `npm run preview` **copy `.dev.vars` into `dist/loan_app/`**. `dist/` is not committed and the browser is not served that folder, but do not share or upload it. Delete `dist/` when you are done with it. `npm run preview` needs the secret for sign-in too.
 
 ## The admin account
 
@@ -59,7 +74,7 @@ The admin adds, edits, suspends and reactivates lenders and issues them new temp
 
 ## Borrowers
 
-A lender adds, finds, views and edits its own borrowers (name, email, mobile, optional address) and issues them new temporary passwords; borrowers are never deleted. A temporary password is shown once, when the borrower is added or the password reset. The borrower signs in with the lender's code, their email and that password. The list searches by name or email, 50 to a page, with what each borrower owes; a search term is never put in a web address. A borrower's page lists their loans, to read only. Changing a borrower's email (more than upper or lower case) signs them out.
+A lender adds, finds, views and edits its own borrowers (name, email, mobile, optional address) and issues them new temporary passwords; borrowers are never deleted. A temporary password is shown once, when the borrower is added or the password reset. The borrower signs in with the lender's code, their email and that password. The list searches by name or email, 50 to a page, with what each borrower owes; a search term is never put in a web address. A borrower's page lists their loans, each opening its ledger. Changing a borrower's email (more than upper or lower case) signs them out.
 
 ## Settings
 
@@ -72,6 +87,10 @@ A lender creates a loan for one of its borrowers, prefilled from its settings an
 ## Payments and the due list
 
 A lender records a payment (amount and date; "Mark as paid" takes what the oldest unpaid instalment still owes) and can undo the latest payment. Each shows its figures first and records only if the loan has not changed since. Entries are never edited or deleted, and there is no payoff discount. The lender's Home screen lists instalments due today and overdue.
+
+## What borrowers see
+
+**My loans** lists the borrower's own loans. Each opens a view-only ledger: totals, schedule, terms and the payments recorded, with where each went. A cancelled loan shows as cancelled with its date. Borrowers do not see cancel reasons, and cannot change anything about a loan.
 
 ## Sign-in rules
 
@@ -90,9 +109,20 @@ npm run dev:test-run
 
 The seed rebuilds that database, with invented loans dated around today and a lender with 55 borrowers, and prints the accounts with new passwords each time (stop the test run server first). The app is at http://localhost:5174. `node scripts/admin.mjs reset --test-run` works on it too. Never deploy with this config.
 
+## Limits
+
+Principal ₱100.00 to ₱1,000,000.00, monthly rate 0% to 20%, term 1 to 60 months, penalty 0% to 25%, up to 30 grace days and 10 fees. These are app limits, not legal limits. All rules are in [loan rules](docs/loan-rules.md).
+
 ## Before any deployment
 
-**Password hashing must be measured on a real Worker first** (CPU time of PBKDF2, `docs/data-model.md`, "Sign-in and passwords"). It has only run locally.
+Do not deploy yet. [Known issues](docs/known-issues.md#before-any-deployment) lists what comes first:
+
+- Measure password hashing (CPU time of PBKDF2) on a real Worker. It has only run locally.
+- Measure request CPU time on a real Worker.
+- Remember that `dist/` holds a copy of `.dev.vars`.
+- Check the legal duties.
+
+While a local server runs, the local database can be read without sign-in; see [known issues](docs/known-issues.md#while-a-local-server-runs-the-database-is-open-without-sign-in).
 
 ## Commands
 
@@ -103,10 +133,10 @@ The seed rebuilds that database, with invented loans dated around today and a le
 | `npm run test-run:seed` | Rebuild the test run database with invented accounts |
 | `npm run admin -- reset` | Same as `node scripts/admin.mjs reset` (in PowerShell use the `node` form) |
 | `npm run db:migrate` | Apply new migrations to the local database |
-| `npm test` | Tests, on their own throwaway database |
+| `npm test` | Tests, on their own throwaway database (about 3 minutes) |
 | `npm run typecheck` | Type check web, Worker, tests and config |
 | `npm run build` | Build into `dist/` |
-| `npm run preview` | Build, then serve the build on the local Worker runtime |
+| `npm run preview` | Build, then serve the build on the local Worker runtime, normally at http://localhost:4173 |
 
 To start the local database again from nothing, stop the server, delete `.wrangler/` and run `npm run db:migrate`.
 
@@ -121,7 +151,7 @@ scripts/       owner scripts: the admin account, test run data
 test-run/      config of the test run mode (fake secret)
 test/worker/   API and schema tests, run inside the Workers runtime
 test/node/     applies the migration with wrangler; tests the web app's API client, page rules and form checks, and the admin script
-docs/          loan rules, data model and calculation engine
+docs/          loan rules, data model, calculation engine, user guides and known issues
 ```
 
 ## Known noise in `npm test`
