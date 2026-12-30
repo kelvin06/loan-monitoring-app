@@ -13,8 +13,9 @@ export default defineConfig(async () => {
           plugins: [
             cloudflareTest({
               remoteBindings: false,
-              wrangler: { configPath: './wrangler.jsonc' },
-              miniflare: { bindings: { TEST_MIGRATIONS: migrations } },
+              // The test run config, so that the owner's secret file is never loaded.
+              wrangler: { configPath: './test-run/wrangler.jsonc' },
+              miniflare: { bindings: { TEST_MIGRATIONS: migrations, APP_SECRET: 'fake-unit-test-value-0123456789abcdef' } },
             }),
           ],
           test: { name: 'worker', include: ['test/worker/**/*.test.ts'] },

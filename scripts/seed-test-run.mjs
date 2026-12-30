@@ -1,0 +1,84 @@
+// Rebuilds the test run database with invented accounts and prints their passwords, new on every run.
+// It only ever touches test-run/.wrangler/. Stop `npm run dev:test-run` first.
+import { rmSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  newPasswordHash,
+  newTemporaryPassword,
+  TEMP_PASSWORD_SECONDS,
+} from '../src/worker/credentials.mjs'
+import { d1, root, run, target, text, write } from './lib.mjs'
+
+await run(async () => {
+  rmSync(join(root, 'test-run', '.wrangler'), { recursive: true, force: true, maxRetries: 5 })
+  const where = target({ testRun: true })
+  d1(where, 'migrations', 'apply', 'loan-app')
+
+  const now = Math.floor(Date.now() / 1000)
+  const expiredAt = now - TEMP_PASSWORD_SECONDS - 3600
+  const statements = []
+  const logins = []
+
+  const lenderId = (code) => `(SELECT id FROM lenders WHERE code = '${code}')`
+
+  /** state: 'ready', 'temporary' or 'expired'. */
+  async function account(role, email, state, code, note, borrowerKey) {
+    const password = newTemporaryPassword()
+    const stored = await newPasswordHash(where.secret, password)
+    const setAt = state === 'expired' ? expiredAt : now
+    const lender = code ? lenderId(code) : 'NULL'
+    const borrower = borrowerKey
+      ? `(SELECT id FROM borrowers WHERE lender_id = ${lender} AND request_key = '${borrowerKey}')`
+      : 'NULL'
+    // A lender or borrower account has to start temporary; a ready one gets its hash in a second step.
+    const first = state === 'ready' ? 'f'.repeat(64) : stored.hash
+    statements.push(
+      `INSERT INTO accounts (role, lender_id, borrower_id, email, password_hash, password_salt, hash_algorithm,
+         hash_cost, must_change_password, temp_expires_at, password_set_at)
+       VALUES ('${role}', ${lender}, ${borrower}, ${text(email)}, '${first}', '${stored.salt}',
+         '${stored.algorithm}', ${stored.cost}, 1, ${setAt + TEMP_PASSWORD_SECONDS}, ${setAt})`,
+    )
+    if (state === 'ready') {
+      statements.push(
+        `UPDATE accounts SET password_hash = '${stored.hash}', must_change_password = 0, temp_expires_at = NULL
+         WHERE email = ${text(email)} AND lender_id IS ${lender} AND role = '${role}'`,
+      )
+    }
+    logins.push({ role, 'lender code': role === 'borrower' ? code : '', email, password, note })
+  }
+
+  function lender(code, name) {
+    statements.push(
+      `INSERT INTO lenders (code, name, request_key) VALUES ('${code}', ${text(name)}, 'seed-lender-${code}')`,
+    )
+  }
+
+  async function borrower(code, name, email, state, note) {
+    const key = `seed-${code}-${name.split(' ')[0]}`
+    statements.push(
+      `INSERT INTO borrowers (lender_id, name, mobile, request_key)
+       VALUES (${lenderId(code)}, ${text(name)}, '0900 000 0000', '${key}')`,
+    )
+    await account('borrower', email, state, code, note, key)
+  }
+
+  await account('admin', 'admin@example.com', 'ready', null, '')
+
+  lender('DEMA23', 'Demo Lending')
+  await account('lender', 'lender@example.com', 'ready', 'DEMA23', 'Demo Lending')
+  await borrower('DEMA23', 'Ana Sample', 'ana@example.com', 'ready', '')
+  await borrower('DEMA23', 'Ben Sample', 'ben@example.com', 'temporary', 'must change password')
+  await borrower('DEMA23', 'Cora Sample', 'cora@example.com', 'expired', 'temporary password expired')
+
+  lender('NEWB23', 'New Lending')
+  await account('lender', 'new@example.com', 'temporary', 'NEWB23', 'must change password')
+
+  lender('SHUT23', 'Closed Lending')
+  await account('lender', 'closed@example.com', 'ready', 'SHUT23', 'suspended lender')
+  await borrower('SHUT23', 'Ana Other', 'ana@example.com', 'ready', 'borrower of a suspended lender')
+  statements.push(`UPDATE lenders SET status = 'suspended' WHERE code = 'SHUT23'`)
+
+  write(where, statements)
+  console.log('Test run database rebuilt. Invented accounts (passwords are new on every run):')
+  console.table(logins)
+})

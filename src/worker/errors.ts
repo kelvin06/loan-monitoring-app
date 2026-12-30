@@ -3,9 +3,22 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { ApiErrorBody, ApiErrorCode } from '../shared/api'
 
 const errors: Record<ApiErrorCode, { status: ContentfulStatusCode; message: string }> = {
+  invalid_request: { status: 400, message: 'The request is not complete or not readable.' },
+  password_length: { status: 400, message: 'Use a password of 10 to 128 characters.' },
+  password_unchanged: { status: 400, message: 'The new password must be different from the current one.' },
+  wrong_password: { status: 400, message: 'The current password is wrong.' },
+  unauthorized: { status: 401, message: 'Sign in to continue.' },
+  invalid_credentials: { status: 401, message: 'The sign-in details are wrong.' },
+  forbidden_origin: { status: 403, message: 'This request did not come from the app.' },
+  password_change_required: { status: 403, message: 'Change your temporary password first.' },
+  temp_password_expired: { status: 403, message: 'Your temporary password has expired. Ask for a new one.' },
+  lender_suspended: { status: 403, message: 'This lender account is suspended.' },
   not_found: { status: 404, message: 'Not found.' },
   method_not_allowed: { status: 405, message: 'Method not allowed.' },
+  payload_too_large: { status: 413, message: 'The request is too large.' },
+  locked: { status: 429, message: 'Too many failed attempts. Try again in 15 minutes.' },
   db_unavailable: { status: 503, message: 'The database is not available.' },
+  sign_in_unavailable: { status: 503, message: 'Sign-in is not available. The server is not set up.' },
   internal_error: { status: 500, message: 'Something went wrong.' },
 }
 

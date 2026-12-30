@@ -2,7 +2,7 @@
 
 Lending records for lenders and their borrowers, in Philippine pesos. Vue web app and a TypeScript API (Hono) in one Cloudflare Worker, with a D1 (SQLite) database.
 
-This is the project skeleton: a health check, a placeholder home page that shows its result, and a not-found page. There is no sign-in yet. It runs **locally only**: no Cloudflare account, login or deploy is needed.
+So far: sign-in, sign-out and password change for the admin, lenders and borrowers. It runs **locally only**: no Cloudflare account, login or deploy is needed.
 
 ## Run it
 
@@ -11,16 +11,73 @@ Needs Node 22.12 or newer and npm.
 ```sh
 npm ci
 npm run db:migrate
+```
+
+Then make the secret and the admin (both once, below), and start the app:
+
+```sh
 npm run dev
 ```
 
 `db:migrate` creates the local database under `.wrangler/` and applies `migrations/`. If it asks to continue, answer `y`. Open the address that `npm run dev` prints (normally http://localhost:5173). The home page should say "Database is answering"; "Database check failed" usually means the migration has not been applied. `/api/health` answers `{"ok":true,"db":true}` when the database is ready, and 503 if the migration has not been applied.
+
+## The secret
+
+Sign-in needs one secret, `APP_SECRET` (at least 32 characters), in a file named `.dev.vars` in the project root. You create it yourself; it is never committed and coding agents must not open or create it. This command writes a random one and refuses to overwrite an existing file:
+
+```sh
+node -e "require('fs').writeFileSync('.dev.vars', 'APP_SECRET=' + require('crypto').randomBytes(48).toString('base64url') + '\n', { flag: 'wx' })"
+```
+
+- **Losing or changing this secret breaks every password.** Keep a copy somewhere safe. After a change, the admin needs `reset` and everyone else a new temporary password.
+- Without it (or with a shorter one) sign-in and password change answer "not available" and the server log says why.
+- `npm run build` and `npm run preview` **copy `.dev.vars` into `dist/loan_app/`**. `dist/` is not committed and the browser is not served that folder, but do not share or upload it. Delete `dist/` when you are done with it.
+
+## The admin account
+
+There is one admin. This command creates it and prints a temporary password once:
+
+```sh
+node scripts/admin.mjs create --email you@example.com
+```
+
+Forgot the password, or it expired (7 days)? This gives the same admin a new temporary password, ends its sessions and clears its lockout:
+
+```sh
+node scripts/admin.mjs reset
+```
+
+Sign in with the email, leaving the lender code empty; the app asks you to choose a password (10 to 128 characters). Both commands work on the local database only, and read the secret from `.dev.vars` (or from `APP_SECRET` if that is set in your shell; it must be the same value the app uses).
+
+## Sign-in rules
+
+- Borrowers type their lender's code, email and password. Lenders and the admin leave the code empty.
+- 5 wrong passwords lock that login for 15 minutes; 20 failures from one address within 15 minutes lock the address for 15 minutes.
+- A session lasts 12 hours. The cookie is `Secure`: browsers accept it on `http://localhost` (Safari does not), not on a LAN address over plain HTTP.
+
+## Test run mode (invented data)
+
+For trying the app without your own secret or data. It uses a fake secret and its own database under `test-run/.wrangler/`, both set in `test-run/wrangler.jsonc`.
+
+```sh
+npm run test-run:seed
+npm run dev:test-run
+```
+
+The seed rebuilds that database and prints the accounts with new passwords each time (stop the test run server first). The app is at http://localhost:5174. `node scripts/admin.mjs reset --test-run` works on it too. Never deploy with this config.
+
+## Before any deployment
+
+**Password hashing must be measured on a real Worker first** (CPU time of PBKDF2, `docs/data-model.md`, "Sign-in and passwords"). It has only run locally.
 
 ## Commands
 
 | Command | Does |
 | --- | --- |
 | `npm run dev` | Web app and Worker with hot reload |
+| `npm run dev:test-run` | The same with the fake secret and test data, port 5174 |
+| `npm run test-run:seed` | Rebuild the test run database with invented accounts |
+| `npm run admin -- reset` | Same as `node scripts/admin.mjs reset` (in PowerShell use the `node` form) |
 | `npm run db:migrate` | Apply new migrations to the local database |
 | `npm test` | Tests, on their own throwaway database |
 | `npm run typecheck` | Type check web, Worker, tests and config |
@@ -36,8 +93,10 @@ migrations/    database schema
 src/worker/    API; all SQL is in data.ts
 src/web/       Vue app
 src/shared/    types both sides use
+scripts/       owner scripts: the admin account, test run data
+test-run/      config of the test run mode (fake secret)
 test/worker/   API and schema tests, run inside the Workers runtime
-test/node/     applies the migration with wrangler; tests the web app's API client
+test/node/     applies the migration with wrangler; tests the web app's API client and the admin script
 docs/          loan rules and data model
 ```
 
