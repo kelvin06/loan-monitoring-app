@@ -208,15 +208,12 @@ describe('history cannot be deleted, edited or replaced', () => {
   })
 })
 
+// A loan without its seal is in seal.test.ts.
 describe('batch(), seal and deferred foreign key', () => {
   it('commits a full valid loan', async () => {
     const id = await makeLoan(l1)
     expect(await scalar('SELECT count(*) FROM instalments WHERE loan_id = ?', id)).toBe(6)
     expect(await scalar('SELECT count(*) FROM loan_seals WHERE loan_id = ?', id)).toBe(1)
-  })
-
-  it('leaves nothing of a loan without a seal', async () => {
-    await refusedBatch(loanStatements(l1, { seal: false }).statements, 'FOREIGN KEY')
   })
 
   it('leaves nothing of a loan with a wrong principal sum', async () => {

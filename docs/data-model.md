@@ -203,11 +203,11 @@ Lender home, loan lists and the admin overview need a replay per active loan: a 
 
 ## Checked on D1
 
-The migration was first tested on local SQLite 3.37.2 through Python. It now also applies, unchanged, to **local** D1 (`wrangler d1 migrations apply --local`, wrangler 4.177.0), and `npm test` exercises its guards through the Worker's D1 binding (the test pool's own, older runtime). Checked there: `STRICT` refusals, triggers with `BEGIN ... END` and `RAISE(ABORT)`, foreign keys on by default, the deferred seal foreign key and full rollback inside `batch()`, `json_each`, `json_tree`, `date('now', '+8 hours')` in triggers, `UPDATE OR REPLACE`, upserts and a stale `seq`.
+The migration was first tested on local SQLite 3.37.2 through Python. It now also applies, unchanged, to **local** D1 (`wrangler d1 migrations apply --local`, wrangler 4.177.0), and `npm test` exercises its guards through the Worker's D1 binding (`@cloudflare/vitest-plugin` 1.13.2, the same runtime version as wrangler). Checked there: `STRICT` refusals, triggers with `BEGIN ... END` and `RAISE(ABORT)`, foreign keys on by default, the deferred seal foreign key and full rollback inside `batch()`, `json_each`, `json_tree`, `date('now', '+8 hours')` in triggers, `UPDATE OR REPLACE`, upserts and a stale `seq`.
 
 Differences from the SQLite tests:
 
-- When a deferred foreign key fails at commit (a loan without its seal), the current runtime (wrangler 4.177.0) reports `internal error; reference = ...` instead of `FOREIGN KEY constraint failed`; the test pool's runtime reports the latter and also logs that the database object was reset. In both, nothing is stored. The Worker must not rely on that message.
+- When a deferred foreign key fails at commit (a loan without its seal), local D1 reports `internal error; reference = ...` instead of `FOREIGN KEY constraint failed`, and logs that the database object broke. Nothing is stored and later writes work. The Worker must not rely on that message. In the tests, `reset()` after this failure left earlier rows behind, so that case has its own file.
 - D1 errors are prefixed `D1_ERROR:`. When several triggers apply to one refused row, only one message is reported.
 - Not repeated on D1: the replay figures of the worked examples (they belong to the calculation engine), the query plans, the exhaustive list of limit edges and column-by-column bad types, and most "each guard on its own" cases.
 

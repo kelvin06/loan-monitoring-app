@@ -43,5 +43,4 @@ docs/          loan rules and data model
 
 ## Known noise in `npm test`
 
-- A notice that `@cloudflare/vitest-pool-workers` was renamed to `@cloudflare/vitest-plugin`. Moving to it is not done yet.
-- One `uncaught exception ... FOREIGN KEY constraint failed` log, from the test that saves a loan without its seal. The test expects that failure.
+- `uncaught exception ... internal error; reference = ...` logs, from the test that saves a loan without its seal (`test/worker/seal.test.ts`). The test expects that failure.
