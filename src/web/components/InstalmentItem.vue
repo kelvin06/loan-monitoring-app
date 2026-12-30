@@ -1,4 +1,4 @@
-<!-- One instalment in the narrow layout: date and amount, with the rest behind a button. -->
+<!-- One instalment in the narrow layout: date and amount, with the rest behind a button. The slot stays in view. -->
 <script setup lang="ts">
 import { ref, useId } from 'vue'
 import { calendarDate, pesos } from '../format'
@@ -36,5 +36,6 @@ const id = useId()
         </template>
       </dl>
     </div>
+    <slot />
   </li>
 </template>

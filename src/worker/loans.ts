@@ -3,6 +3,8 @@ import type {
   ApiErrorCode,
   Borrower,
   CreateLoanResponse,
+  DueInstalment,
+  DueListResponse,
   LedgerEntry,
   LedgerShare,
   LoanFee,
@@ -281,7 +283,7 @@ export async function createLoan(
 }
 
 /** The loan replayed, or null for one that cannot be calculated: there are no partial figures. */
-function replayed(loanId: number, state: LoanState, today: string): LoanReplay | null {
+export function replayed(loanId: number, state: LoanState, today: string): LoanReplay | null {
   try {
     return replayLoan(state, today)
   } catch (error) {
@@ -340,7 +342,7 @@ export async function listLoans(
   })
 }
 
-const shares = (rows: LoanReplay['allocations'][number]['cash']): LedgerShare[] =>
+export const shares = (rows: LoanReplay['allocations'][number]['cash']): LedgerShare[] =>
   rows.map((row) => ({
     number: row.number,
     penaltyCentavos: row.penalty,
@@ -421,6 +423,49 @@ function ledger(record: LoanRecord, today: string): LoanLedgerResponse {
     entries: ledgerEntries(record, replay),
     cancellation: cancel ? { date: cancel.date, reason: record.reasons.get(cancel.id) ?? '' } : null,
     canCancel: !!replay && replay.status !== 'cancelled' && activeEntries(state, today).active.length === 0,
+  }
+}
+
+/** What is due today or overdue across the lender's loans, oldest due first. */
+export async function listDue(db: D1Database, ctx: Ctx, today: string): Promise<DueListResponse> {
+  const heads = await listLoanHeads(db, ctx, '')
+  const states = await readLoanStates(db, ctx, heads.map((head) => head.id))
+  const instalments: DueInstalment[] = []
+  const uncalculated: DueListResponse['uncalculated'] = []
+  for (const { id: loanId, borrowerId, borrowerName, releaseDate, principalCentavos } of heads) {
+    const state = states.get(loanId)!
+    const replay = replayed(loanId, state, today)
+    if (!replay) {
+      uncalculated.push({ loanId, borrowerId, borrowerName })
+      continue
+    }
+    // A cancelled loan's instalments have no status, and a paid one is 'paid'.
+    for (const row of replay.instalments) {
+      if (row.status !== 'overdue' && row.status !== 'due_today') continue
+      instalments.push({
+        loanId,
+        borrowerId,
+        borrowerName,
+        releaseDate,
+        principalCentavos,
+        number: row.number,
+        instalmentCount: state.instalmentCount,
+        dueDate: row.dueDate,
+        status: row.status,
+        unpaidCentavos: row.unpaid,
+        unpaidPenaltyCentavos: row.unpaidPenalty,
+      })
+    }
+  }
+  instalments.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.loanId - b.loanId || a.number - b.number)
+  const total = (status: DueInstalment['status']) =>
+    instalments.reduce((sum, row) => (row.status === status ? sum + row.unpaidCentavos : sum), 0)
+  return {
+    asOf: today,
+    instalments,
+    dueTodayCentavos: total('due_today'),
+    overdueCentavos: total('overdue'),
+    uncalculated,
   }
 }
 

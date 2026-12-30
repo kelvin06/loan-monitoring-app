@@ -6,6 +6,7 @@ import { apiError } from '../errors'
 import { answer, fields, jsonObject, limit, pathId } from '../http'
 import { cancelLoan, createLoan, listLoans, previewLoan, viewLoan } from '../loans'
 import { requireRole, requireSession } from '../middleware'
+import { previewPayment, previewUndo, recordPayment, undoPayment } from '../entries'
 
 /** /api/borrowers/:id/loans: lender only, a new loan for one of its borrowers. */
 export const borrowerLoans = new Hono<AppEnv>()
@@ -81,3 +82,52 @@ loans.post('/:id/cancel', ...own, limit, async (c) => {
   return answer(c, await cancelLoan(c.env.DB, c.var.ctx, id, body, session(c)))
 })
 methodNotAllowed(loans, '/:id/cancel', 'POST')
+
+/** A lender's loan and a JSON body, in that order: whose it is comes before the body is read. */
+async function loanAndBody(c: Context<AppEnv>) {
+  const id = await pathLoan(c)
+  if (!id) return { refused: apiError(c, 'not_found') }
+  const body = await jsonObject(c)
+  if (!body) return { refused: apiError(c, 'invalid_request') }
+  return { id, body }
+}
+
+/** The :entryId of the path, or null if it cannot be a row's. Whether it is this loan's is judged later. */
+function pathEntry(c: Context<AppEnv>): number | null {
+  const id = c.req.param('entryId') ?? ''
+  return /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) ? Number(id) : null
+}
+
+loans.post('/:id/payments/preview', ...own, limit, async (c) => {
+  const { refused, id, body } = await loanAndBody(c)
+  if (refused) return refused
+  return answer(c, await previewPayment(c.env.DB, c.var.ctx, id, body, manilaDate(c.var.now)))
+})
+methodNotAllowed(loans, '/:id/payments/preview', 'POST')
+
+loans.post('/:id/payments', ...own, limit, async (c) => {
+  const { refused, id, body } = await loanAndBody(c)
+  if (refused) return refused
+  return answer(c, await recordPayment(c.env.DB, c.var.ctx, id, body, session(c)))
+})
+methodNotAllowed(loans, '/:id/payments', 'POST')
+
+const REVERSE = '/:id/entries/:entryId/reverse'
+
+loans.post(`${REVERSE}/preview`, ...own, limit, async (c) => {
+  const { refused, id } = await loanAndBody(c)
+  if (refused) return refused
+  const entryId = pathEntry(c)
+  if (!entryId) return apiError(c, 'not_found')
+  return answer(c, await previewUndo(c.env.DB, c.var.ctx, id, entryId, manilaDate(c.var.now)))
+})
+methodNotAllowed(loans, `${REVERSE}/preview`, 'POST')
+
+loans.post(REVERSE, ...own, limit, async (c) => {
+  const { refused, id, body } = await loanAndBody(c)
+  if (refused) return refused
+  const entryId = pathEntry(c)
+  if (!entryId) return apiError(c, 'not_found')
+  return answer(c, await undoPayment(c.env.DB, c.var.ctx, id, entryId, body, session(c)))
+})
+methodNotAllowed(loans, REVERSE, 'POST')

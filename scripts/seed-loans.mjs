@@ -66,7 +66,7 @@ export function seedLoans(today) {
         principal,
         interest: sheet.interests[i],
       })),
-      entries: entries.map((entry, i) => ({ discount: 0, cash: 0, reason: null, seq: i + 1, ...entry })),
+      entries: entries.map((entry, i) => ({ discount: 0, cash: 0, reason: null, targetSeq: null, seq: i + 1, ...entry })),
     }
   }
   const old = (key, borrower, entries) =>
@@ -74,18 +74,18 @@ export function seedLoans(today) {
   const onTime = { type: 'payment', date: past, cash: 216_667 }
 
   return [
-    // E7: partial, then an advance payment. Instalments 1 and 2 are paid and 3 is Partial.
+    // E7: partial, then an advance payment. Instalments 1 and 2 are paid and 3 is Partial. A payment
+    // entered by mistake is reversed, which leaves those figures as they were.
     old('partial', 'Ana', [
       { type: 'payment', date: addDays(past, -5), cash: 100_000 },
       { type: 'payment', date: past, cash: 500_000 },
+      { type: 'payment', date: past, cash: 100_000 },
+      { type: 'reversal', date: today, targetSeq: 3, reason: 'Undone by the lender.' },
     ]),
     // E8 before the payoff: instalment 2 is Overdue with its penalty.
     old('late', 'Ben', [onTime]),
-    // E8 case A: paid off with a discount.
-    old('paid', 'Cora', [
-      onTime,
-      { type: 'payoff', date: today, cash: 894_166, discount: 200_000, reason: 'early payoff' },
-    ]),
+    // E8: the rest paid early, in full.
+    old('paid', 'Cora', [onTime, { type: 'payment', date: today, cash: 1_094_166 }]),
     old('cancelled', 'Ana', [{ type: 'cancel', date: today, reason: 'entered twice' }]),
     // E2, one day late: Overdue inside the grace days, with no penalty yet.
     loan('DEMA23', 'Ben', 'grace', E2, addDays(today, -1), addDays(today, -20)),
@@ -111,6 +111,8 @@ export function seedLoanStatements(today, code) {
       const id = `(SELECT id FROM loans WHERE lender_id = ${lender} AND request_key = '${loan.key}')`
       const borrower = `(SELECT id FROM borrowers WHERE lender_id = ${lender} AND request_key = 'seed-${code}-${loan.borrower}')`
       const principal = loan.loanAmount - loan.downPayment
+      const target = ({ targetSeq }) =>
+        targetSeq === null ? 'NULL' : `(SELECT id FROM loan_events WHERE loan_id = ${id} AND seq = ${targetSeq})`
       const feeTotal = loan.fees.reduce((total, fee) => total + fee.amount, 0)
       return [
         `INSERT INTO loans (lender_id, borrower_id, request_key, loan_amount_centavos, down_payment_centavos,
@@ -131,8 +133,8 @@ export function seedLoanStatements(today, code) {
         ...loan.entries.map(
           (entry) =>
             `INSERT INTO loan_events (lender_id, loan_id, seq, type, event_date, cash_centavos, discount_centavos,
-               reason, request_key, created_by)
-             VALUES (${lender}, ${id}, ${row(entry.seq, entry.type, entry.date, entry.cash, entry.discount, entry.reason, `${loan.key}-${entry.seq}`)}, ${account})`,
+               reason, request_key, target_event_id, created_by)
+             VALUES (${lender}, ${id}, ${row(entry.seq, entry.type, entry.date, entry.cash, entry.discount, entry.reason, `${loan.key}-${entry.seq}`)}, ${target(entry)}, ${account})`,
         ),
       ]
     })

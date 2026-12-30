@@ -301,12 +301,51 @@ tfoot th, tfoot td { font-weight: 700; border-bottom: 0; border-top: 1px solid v
 .entry-main { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
 .entry-main > :first-child { min-width: 0; }
 .entry-main .badge { margin-left: 8px; }
+.entry-side { flex: none; text-align: right; }
+.entry-side .link { min-height: 24px; justify-content: flex-end; min-width: 44px; }
 .struck { text-decoration: line-through; color: var(--ink-2); }
 details.alloc { margin-top: 6px; font-size: 13px; }
 details.alloc summary { cursor: pointer; color: var(--accent); min-height: 24px; }
 details.alloc caption { text-align: left; padding-top: 8px; }
 details.alloc th, details.alloc td { padding: 5px 6px; }
 .terms-note { margin-top: 12px; }
+
+/* paying the oldest unpaid instalment, on its row */
+.pay { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 24px; border-radius: var(--radius); }
+.pay-amount label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+.pay-row-input { display: flex; flex-wrap: wrap; gap: 8px; }
+.pay-row-input .control { flex: 1 1 140px; max-width: 220px; min-width: 0; }
+.control.bad { border-color: var(--danger); border-width: 2px; }
+.ledger-wide tbody tr.is-next > * { border-bottom: 0; }
+.panel table tbody tr.is-next, .panel table tbody tr.pay-tr { background: var(--accent-soft); }
+.ledger-wide tbody tr.pay-tr > td { padding-top: 4px; padding-bottom: 14px; }
+.inst-list .pay { padding: 4px 14px 14px; }
+.inst-list > li:has(.pay) { background: var(--accent-soft); }
+.inst-list > li:has(.pay) .inst-btn:hover { background: transparent; }
+
+/* the payment and undo dialogs */
+.entry-lead { margin: 0 0 14px; }
+.entry-figures { border-radius: var(--radius); margin-bottom: 14px; }
+.entry-figures > * + * { margin-top: 12px; }
+/* After the class above that drops the margin of a list of amounts. */
+.entry-figures dl.entry-effect { border-top: 1px solid var(--line); padding-top: 12px; }
+.entry-figures details.alloc { margin-top: 12px; }
+/* The labels wrap before a figure does. */
+.entry-figures dl.kv.flush { grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
+.entry-figures dd.num { white-space: nowrap; }
+.entry-amount { font: 650 22px/1.3 var(--display); }
+
+/* the lender's due list */
+.due:focus { outline: none; }
+.due:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+.due-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
+/* A list starts where the empty box beside it does. */
+.due-cols .rows { margin-top: 0; }
+.due-cols .row-top + .row-top { margin-top: 2px; align-items: center; }
+.plain { list-style: none; margin: 4px 0 0; padding: 0; }
+@media (max-width: 720px) {
+  .due-cols { grid-template-columns: minmax(0, 1fr); }
+}
 .form-actions.flow { margin-top: 12px; }
 @media (max-width: 1000px) {
   .cols.loan-cols { grid-template-columns: minmax(0, 1fr); }

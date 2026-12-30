@@ -42,6 +42,17 @@
 //   GET  /api/loans/:id                                            -> LoanLedgerResponse
 //   POST /api/loans/:id/cancel              CancelLoanRequest      -> LoanLedgerResponse
 // A borrower or loan id that is not the lender's own answers 404 `not_found`, whatever the body.
+//
+// Entries (lender only, same refusals and 404). A preview writes nothing, gives the refusals the write
+// would give and returns the `seq` that the write must send back. A write whose `seq` no longer matches
+// the loan answers 409 `loan_changed` and writes nothing: preview again.
+//   POST /api/loans/:id/payments/preview                  PaymentPreviewRequest  -> PaymentPreviewResponse
+//   POST /api/loans/:id/payments                          RecordPaymentRequest   -> LoanLedgerResponse
+//   POST /api/loans/:id/entries/:entryId/reverse/preview  UndoPreviewRequest     -> EntryPreviewResponse
+//   POST /api/loans/:id/entries/:entryId/reverse          UndoPaymentRequest     -> LoanLedgerResponse
+//
+// Lender only:
+//   GET  /api/lender/due                                                        -> DueListResponse
 
 export interface HealthResponse {
   ok: true
@@ -508,6 +519,84 @@ export interface CancelLoanRequest {
   requestKey: string
 }
 
+export interface PaymentPreviewRequest {
+  /** The day the money was paid: today in Manila or earlier, and not before the latest active payment. */
+  date: string
+  /** Leave out for "Mark as paid": the preview then uses what the oldest unpaid instalment owes on `date`. */
+  amountCentavos?: number
+}
+
+/** What a preview gave, sent back with what was chosen. */
+export interface Confirmation {
+  /** `seq` of the preview. */
+  seq: number
+  /** One per confirmation, resent on retry. */
+  requestKey: string
+}
+
+export interface RecordPaymentRequest extends Confirmation {
+  date: string
+  /** The preview's `cashCentavos`. */
+  amountCentavos: number
+}
+
+/** Undo takes no input: the entry is in the path, and it is dated today in Manila by the server. */
+export type UndoPreviewRequest = Record<string, never>
+
+export type UndoPaymentRequest = Confirmation
+
+/** The whole loan as of today. */
+export interface LoanStanding {
+  status: LoanStatus
+  totalOwedCentavos: number
+}
+
+export interface EntryPreviewResponse {
+  asOf: string
+  /** The loan's highest entry number (0 with no entry): send it back to confirm. */
+  seq: number
+  /** The date of the entry that would be recorded. */
+  date: string
+  /** Of the new payment; for an undo, of the payment being undone. */
+  cashCentavos: number
+  /** The instalments the new payment would go to; for an undo, those the undone one went to. */
+  allocation: LedgerShare[]
+  before: LoanStanding
+  after: LoanStanding
+}
+
+export interface PaymentPreviewResponse extends EntryPreviewResponse {
+  /** The oldest unpaid instalment and what it still owes on `date`, penalty as of that date included. */
+  row: { number: number; dueDate: string; unpaidCentavos: number; unpaidPenaltyCentavos: number }
+}
+
+/** An instalment that is due today or overdue (in its grace days too). */
+export interface DueInstalment {
+  loanId: number
+  borrowerId: number
+  borrowerName: string
+  /** With the principal, tells a borrower's loans apart. */
+  releaseDate: string
+  principalCentavos: number
+  number: number
+  instalmentCount: number
+  dueDate: string
+  status: 'due_today' | 'overdue'
+  /** Still unpaid, penalty included. */
+  unpaidCentavos: number
+  unpaidPenaltyCentavos: number
+}
+
+export interface DueListResponse {
+  asOf: string
+  /** Oldest due date first. Cancelled loans and paid instalments are left out. */
+  instalments: DueInstalment[]
+  dueTodayCentavos: number
+  overdueCentavos: number
+  /** Loans that cannot be calculated: say so on screen. Their amounts are in neither list nor totals. */
+  uncalculated: { loanId: number; borrowerId: number; borrowerName: string }[]
+}
+
 export type ApiErrorCode =
   | 'invalid_request' // 400: missing or wrongly typed fields, not JSON
   | 'invalid_method' // 400: settings interest method
@@ -535,7 +624,17 @@ export type ApiErrorCode =
   | 'principal_part_not_positive'
   | 'negative_interest'
   | 'invalid_reason' // 400: cancel reason
-  | 'loan_cancelled' // 409: already cancelled
+  | 'invalid_amount' // 400: payment amount
+  | 'date_in_future' // 400: entry date
+  | 'date_before_release' // 400: entry date
+  | 'amount_above_owed' // 400: payment above what was owed on its date
+  | 'date_before_latest_payment' // 400: payment dated before the latest active payment
+  | 'nothing_owed' // 409: payment on a fully paid loan
+  | 'not_latest_payment' // 409: only the latest active payment can be undone
+  | 'entry_not_reversible' // 409
+  | 'entry_already_reversed' // 409
+  | 'loan_changed' // 409: the loan changed since the preview; nothing was written
+  | 'loan_cancelled' // 409: cancel, payment or undo on a cancelled loan
   | 'loan_has_payments' // 409: cancel with an active payment or payoff
   | 'request_key_conflict' // 409: the requestKey belongs to something else
   | 'invalid_name' // 400: lender or borrower name

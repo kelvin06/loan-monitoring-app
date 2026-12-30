@@ -31,18 +31,18 @@ A borrower's name, mobile and address are on `borrowers`. The login email is onl
 - **No history changes:** lenders, borrowers, accounts, loans, fees, instalments, seals, entries and audit rows cannot be deleted. Loan tables, entries and audit rows cannot be updated. `INSERT OR REPLACE`, `UPDATE OR REPLACE` and upserts that would overwrite a protected row are refused by triggers.
 - **Complete loans:** a loan cannot be committed without its `loan_seals` row, and the seal is refused unless the instalment count, principal sum, fee count, fee sum, first due date and date order match the loan. After the seal no fee or instalment can be added.
 - **Limits:** principal 100.00 to 1,000,000.00; loan amount up to 10,000,000.00; down payment below it; rate 0-2000 bp; term 1-60; penalty 0-2500 bp; grace 0-30; at most 10 fees, each above 0.00, percent 1-10000 bp and matching half-up rounding; fee total below principal (so money released is above 0.00); first due 1-60 days after release; semi-monthly days different and not both 28 or higher; no instalment with principal 0 or less or negative interest; release and entry dates not in the future; entry dates not before release.
-- **Entry rules:** no entry after a cancellation; while a payoff is active the only entry allowed is its reversal; a payoff cannot be dated before an active payment; only a payment or payoff of the same loan can be reversed, once; a loan with active payments cannot be cancelled.
+- **Entry rules** (the schema still knows payoffs; the app no longer records them)**:** no entry after a cancellation; while a payoff is active the only entry allowed is its reversal; a payoff cannot be dated before an active payment; only a payment or payoff of the same loan can be reversed, once; a loan with active payments cannot be cancelled.
 - **Duplicates:** `request_key` is unique per lender on borrowers, loans and entries, and unique on the `lenders` table.
 - **Temporary passwords:** the must-change flag, the set time and the expiry cannot change unless the password hash changes with them.
 - **Suspended lender:** every lender write is refused, its lender session is deleted and a new one cannot be created.
 
 ### What only the Worker checks
 
-The database does not compute money. The Worker checks these with the calculation engine (`calculation-engine.md`); of the entries, only cancellation has a route so far:
+The database does not compute money. The Worker checks these with the calculation engine (`calculation-engine.md`); each entry route runs the engine's check before it writes:
 
 - Schedule amounts and due dates follow the flat or diminishing rules.
 - A payment is not above the total owed on its date; a backdated payment leaves no money without an instalment (U4).
-- Payoff: discount from 0.00 to the total owed, and cash equals total owed minus discount.
+- A payment is not dated before the latest active payment, and only that payment can be undone.
 - Semi-monthly: the first due date is one of the two days, or a short month's last day standing for one (loan-rules.md question 5).
 - Every borrower and lender gets a login: the database accepts one without, so the create batch must write both.
 - The past-release-date warning, role checks, "temporary password must be changed", session expiry on each request, and lockout.
@@ -76,7 +76,7 @@ New ids are picked up inside the batch by `request_key`, for example `(SELECT id
 | Create lender | `lenders`, `accounts`, `audit_log` |
 | Create borrower | `borrowers`, `accounts`, `audit_log` |
 | Create loan | `loans`, `loan_fees`, `instalments`, `loan_seals`, `audit_log` |
-| Payment, payoff, reversal, cancel | `loan_events`, `audit_log` |
+| Payment, undo, cancel | `loan_events`, `audit_log` |
 | Save settings | upsert `lender_settings`, delete and insert `lender_setting_fees`, `audit_log` |
 | Edit borrower or lender | `UPDATE`(s), `audit_log` |
 | Reset or change password | `UPDATE accounts` (a trigger deletes sessions), `audit_log`, new session for a self change |
@@ -118,13 +118,12 @@ SELECT ... FROM loans WHERE lender_id = :ctx_lender AND borrower_id = :ctx_borro
 | Create a loan | `loan.preview`, `loan.create` | Lender | L, borrower must be in L |
 | View loan, schedule, ledger | `loan.list`, `loan.ledger` | Lender; Borrower | L; B |
 | Record a payment | `payment.record` | Lender | L |
-| Pay off | `loan.payoff` | Lender | L |
-| Reverse payment or payoff | `entry.reverse` | Lender | L |
+| Undo the latest payment | `entry.reverse` | Lender | L |
 | Cancel a loan | `loan.cancel` | Lender | L |
 | Change terms or dates | none exists | nobody | database refuses |
 | Edit or delete a payment | none exists | nobody | database refuses |
 | Delete a loan | none exists | nobody | database refuses |
-| Discount or waive outside a payoff | none exists | nobody | only a `payoff` entry carries a discount |
+| Discount or waive | none exists | nobody | the app records no payoff and no discount |
 
 Account operations (from the data model spec):
 
@@ -190,6 +189,24 @@ Every loan route is lender only, on that lender's own loans; another role gets 4
 - **Session or suspension ending during a write:** both writes are conditional on the asking session still existing, so they write nothing and answer 401.
 - **Cost, not measured on a Worker:** the list reads every matching loan's head row on each request, and with a status filter replays all of them.
 
+### Entries, as built
+
+Lender only, on that lender's own loans, with the same 403, 401 and 404 answers as the loan routes. A payment and an undo each have a preview and a write under `/api/loans/:id`; the contract is in `src/shared/api.ts`, the rules in `src/worker/entries.ts`. There is no payoff or discount.
+
+- **Preview** writes nothing, is judged by the same function as the write (same refusals) and answers the date, cash, allocation, total owed and status before and after, and the loan's highest `seq` (0 with no entry). A payment preview also answers the oldest unpaid instalment and what it owes on the date; without an amount it uses that ("Mark as paid").
+- **Confirm** sends back that `seq`, and for a payment the date and amount shown. If the `seq` no longer matches, the answer is 409 `loan_changed` and nothing is written. The entry is inserted with `seq + 1` as a bound value.
+- **Double submission:** the request key (shared with cancel, per lender) is looked up before anything is judged. The same key with the same loan, type and values answers with the ledger, writing nothing; anything else answers 409 `request_key_conflict` with `error.loanId`.
+- **Date order and undo** are checked by the Worker, not the database: a payment dated before the latest active one is refused (`date_before_latest_payment`), and only the latest active payment can be undone (`not_latest_payment`). The `seq` guard keeps both true when two writes arrive at once.
+- **Undo** takes no input and is dated today in Manila. The database asks every reversal for a reason, so a fixed text is stored. `created_by` and `created_at` say who and when.
+- **Entry of another loan** on an undo answers 404 `not_found`.
+- **A loan that cannot be calculated** answers 500 and nothing is written.
+- **Audit:** `payment.record` and `entry.reverse` (record type `loan_event`, record id the entry) hold `date`, `cashCentavos` and `targetEntryId`, and nothing about the borrower.
+- **Session or suspension ending during a write:** nothing is written and the answer is 401.
+
+### Lender's due list, as built
+
+`GET /api/lender/due` lists every instalment that is due today or overdue (grace days count as overdue) as of today in Manila, with what is unpaid including penalty and the loan's principal and release date, oldest due date first, and both totals. Paid instalments and cancelled loans are left out. A loan that cannot be calculated is named in `uncalculated` so that the screen can say so. It reads and replays every loan of the lender on each request (four queries, however many loans); not measured on a Worker.
+
 ## Sign-in and passwords
 
 - **Lender code:** 6 characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no I, L, O, 0, 1), generated by the system, matched ignoring case, never changed and never reused (lenders are never deleted). Shown to the admin and the lender.
@@ -210,7 +227,7 @@ The schema allows one admin account; it cannot be deleted or have its role chang
 
 ## Audit log
 
-Append-only: `at`, `actor_account_id`, `action`, `lender_id`, `record_type`, `record_id`, `old_values`, `new_values` (JSON, for edits). Actions: `admin.create`, `admin.reset`, `lender.create`, `lender.update`, `lender.suspend`, `lender.reactivate`, `borrower.create`, `borrower.update`, `password.reset`, `password.change`, `settings.save`, `loan.create`, `loan.cancel`, `payment.record`, `payoff.record`, `entry.reverse`.
+Append-only: `at`, `actor_account_id`, `action`, `lender_id`, `record_type`, `record_id`, `old_values`, `new_values` (JSON, for edits). Actions: `admin.create`, `admin.reset`, `lender.create`, `lender.update`, `lender.suspend`, `lender.reactivate`, `borrower.create`, `borrower.update`, `password.reset`, `password.change`, `settings.save`, `loan.create`, `loan.cancel`, `payment.record`, `entry.reverse`.
 
 JSON keys containing `password`, `hash`, `salt` or `token` are refused. This checks key names, not values, so the Worker must still build these values from a fixed field list. A borrower or lender account can only write entries under its own lender.
 
@@ -236,7 +253,7 @@ Every screen in the preview's `screens.md`:
 | Add borrower | `borrowers`, `accounts` | temporary password not shown |
 | Loans, Loan ledger | `loans`, `loan_fees`, `instalments`, `loan_events`, replay | |
 | New loan, Review loan | `lender_settings`, `lender_setting_fees`; review is computed, not stored | |
-| Record payment, Pay off, Reverse, Cancel | `loan_events` | |
+| Mark as paid, Undo, Cancel | `loan_events` | |
 | Settings | `lender_settings`, `lender_setting_fees` | own `password_reset_at` and lender code not shown |
 | My loans, borrower ledger | own rows, lender name | |
 | No access | none | |

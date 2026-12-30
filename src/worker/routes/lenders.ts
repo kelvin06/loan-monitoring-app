@@ -6,6 +6,7 @@ import type { AppEnv } from '../env'
 import { apiError } from '../errors'
 import { answer, appSecret, fields, limit, pathId } from '../http'
 import { changeLenderStatus, createLender, editLender, listLendersWithTotals, reissuePassword } from '../lenders'
+import { listDue } from '../loans'
 import { requireRole, requireSession } from '../middleware'
 
 /** /api/lenders: admin only. */
@@ -54,6 +55,10 @@ lenders.post('/:id/reset-password', ...admin, async (c) => {
   return answer(c, await reissuePassword(c.env.DB, c.var.ctx, id, { secret, now: c.var.now }))
 })
 
+lender.get('/due', requireSession(), requireRole('lender'), async (c) =>
+  c.json(await listDue(c.env.DB, c.var.ctx, manilaDate(c.var.now))),
+)
+
 lender.get('/self', requireSession(), requireRole('lender'), async (c) =>
   c.json<LenderSelfResponse>({ lender: (await ownLender(c.env.DB, c.var.ctx))! }),
 )
@@ -65,6 +70,7 @@ for (const [app, path, allow] of [
   [lenders, '/:id/reactivate', 'POST'],
   [lenders, '/:id/reset-password', 'POST'],
   [lender, '/self', 'GET, HEAD'],
+  [lender, '/due', 'GET, HEAD'],
 ] as const) {
   app.all(path, (c) => {
     c.header('Allow', allow)

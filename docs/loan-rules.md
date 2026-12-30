@@ -6,6 +6,8 @@ This sheet says how the loan app computes and records money. Builders and QA use
 
 Codes in brackets (1-8, U1-U9, P1-P10, T1-T11) point to the approved spec. Where a U or T rule is more precise than a P rule, the U or T rule applies.
 
+**Revision (2026-12-30, user):** the early payoff and its discount are removed. A lender pays from the ledger ("Mark as paid" or an amount), a payment is not dated before the latest one, and only the latest payment can be undone. This replaces rules 7, P7, U5 and U9 and the payoff parts of the others.
+
 ## Scope
 
 - A new app for the Philippines. Money is in Philippine pesos (PHP). Web only. It runs on the Cloudflare free tier: Vue, a TypeScript API on Workers and the D1 database. (1)
@@ -34,9 +36,9 @@ Codes in brackets (1-8, U1-U9, P1-P10, T1-T11) point to the approved spec. Where
 | Principal balance | The principal left in the **schedule** after an instalment. It ends at 0.00. It does not change with payments. (T11) |
 | Total owed | Unpaid principal + unpaid interest + unpaid penalties, over the whole loan. (T11) |
 | Payment date | The date the money was paid. It can be earlier than the date the lender enters it. |
-| Active payment | A payment that has not been reversed. |
+| Active payment | A payment that has not been undone. |
 | Replay | Recomputing the loan from its schedule and its active payments. |
-| Payoff | One action that closes a loan, with an optional discount. |
+| Undo | Taking back the latest active payment. It is stored as a reversal entry. |
 
 ## Roles and actions
 
@@ -54,13 +56,12 @@ Codes in brackets (1-8, U1-U9, P1-P10, T1-T11) point to the approved spec. Where
 | Create a loan (with down payment and fees) | Refused | Own only | Refused | Refused |
 | View a loan, schedule and ledger | Refused | Own only | Own only | Refused |
 | Record a payment | Refused | Own only | Refused | Refused |
-| Pay off a loan, with or without discount | Refused | Own only | Refused | Refused |
-| Reverse a payment or payoff | Refused | Own only | Refused | Refused |
+| Undo the latest payment | Refused | Own only | Refused | Refused |
 | Cancel a loan | Refused | Own only | Refused | Refused |
 | Change loan terms or dates after saving | Refused | Refused | Refused | Refused |
 | Edit or delete a payment | Refused | Refused | Refused | Refused |
 | Delete a loan | Refused | Refused | Refused | Refused |
-| Give a discount or waive a penalty outside a payoff | Refused | Refused | Refused | Refused |
+| Give a discount or waive a penalty | Refused | Refused | Refused | Refused |
 | Edit a borrower record | Refused | Own only | Refused | Refused |
 | Edit a lender | Yes | Refused | Refused | Refused |
 | Issue a borrower a new temporary password | Refused | Own only | Refused | Refused |
@@ -152,42 +153,33 @@ For semi-monthly loans the period rate is exactly half the monthly rate. The for
 - The loan is recomputed by replaying active payments by payment date, then by entry order. Penalties are derived during the replay, so a backdated payment can remove or reduce one.
 - A payment only pays a penalty that has been charged on or before its payment date.
 
-**Refused payments (T7, P8):** zero or negative; dated in the future; dated before the release date; or above the total owed, counting penalties as of the payment date. The only zero-cash entry is a payoff with a 100% discount.
+**Refused payments (T7, P8):** zero or negative; dated in the future; dated before the release date; dated before the latest active payment; or above the total owed, counting penalties as of the payment date. A fully paid or cancelled loan takes no payment.
 
-**Refused because of a payoff (U9):** a payoff dated in the future, before the release date or before the latest active payment; and, on a loan with an active payoff, a payment dated before the payoff. See early payoff and discount.
-
-**Excess after a replay (U4).** If a backdated payment leaves a later payment with more money than its instalment needs, the extra goes to the next unpaid instalments. If nothing is left unpaid, the new entry is refused and the later payment must be reversed first. No credit balance is kept.
+**Date order.** A payment is dated today unless the lender changes it. The same day as the latest active payment is allowed. To enter an earlier one, undo the later payments first, then record them again in date order. So a new payment is always the last one, and no earlier entry can leave a later one with money that no instalment needs (U4).
 
 ## Partial and advance payments (8, P6)
 
 - A partial payment is allocated as above. The rest stays owed.
 - A payment larger than what is due goes to the next instalments in order. The schedule and its interest do not change.
+- **Mark as paid:** only the oldest unpaid instalment has it. It records what that instalment still owes on the chosen date, penalty included. A typed amount may be less or more.
+- An instalment shows Paid when the amounts reach its total due, penalty included.
 
-## Early payoff and discount (7, P7, U5)
+## Paying early
 
-- At payoff everything left in the schedule is due, with full interest, plus unpaid penalties, as of the payoff date.
-- A payoff is dated like a payment: it may be backdated, but it cannot be dated in the future or before the release date. This includes a zero-cash payoff. (U9)
-- A payoff cannot be dated before the latest active payment. The same day is allowed. To use an earlier date, reverse that payment first. (U9)
-- On a loan with an active payoff, a payment dated before the payoff is refused. Reverse the payoff first. (U9)
-- The lender may enter a discount from 0.00 up to the total owed. A discount needs a reason and is recorded on the loan.
-- Payoff is one action: cash = total owed on that date - discount. Cash and discount are saved together.
-- The discount reduces interest, then penalty, then principal. For each of the three, it starts at the latest instalment and works backwards.
-- The cash fills what remains, oldest instalment first.
-- A 100% discount with zero cash is allowed with a reason.
-- There is no discount or waiver outside a payoff.
+There is no separate payoff and no discount. A loan is paid early by paying the remaining instalments in full, with all their interest and any penalties.
 
-## Reversal and cancel (P8, P9, T8, T9)
+## Undo and cancel (P8, P9, T8, T9)
 
-**Reversal**
+**Undo**
 
-- Payments are never edited or deleted. A reversal with a reason undoes an active payment, and the loan is replayed.
-- A reversal cannot be reversed. To put the money back, record a new payment.
-- A payment made before a payoff cannot be reversed until the payoff is reversed first.
-- Reversing a payoff also voids its discount and returns the loan to Active. A zero-cash payoff is reversed the same way.
+- Payments are never edited or deleted. Undo adds an entry that takes back the latest active payment, and the loan is replayed.
+- Only the latest active payment can be undone. After that, the one before it is the latest.
+- The lender types no reason. Who undid it and when are recorded. The entry is dated today in Manila.
+- An undo cannot be undone. To put the money back, record a new payment.
 
 **Cancel**
 
-- A wrong loan is cancelled with a reason. It can be cancelled only when it has no active payments, so reverse them first.
+- A wrong loan is cancelled with a reason. It can be cancelled only when it has no active payments, so undo them first.
 - A cancelled loan is final. It owes nothing, accrues nothing and takes no payment.
 - A loan is never deleted.
 
@@ -205,7 +197,7 @@ Instalment status on a given day: take the first line that is true.
 
 Loan status: **Active**, **Fully paid** (nothing is owed) or **Cancelled**.
 
-A Fully paid loan offers no "Record payment" action. To enter a forgotten payment, reverse a payment or the payoff first.
+A Fully paid loan offers no payment action. To enter a forgotten payment, undo the latest payment first.
 
 ## Worked examples
 
@@ -390,11 +382,11 @@ State on 15 Feb 2026:
 - Principal and interest of every instalment in the schedule are unchanged. No interest is taken off for paying early.
 - Instalment 3 is Partial. If its 500.01 is still unpaid at the end of 18 Apr 2026, the penalty is 500.01 x 5.00% = 25.0005 -> 25.00.
 
-### E8. Early payoff with discount
+### E8. Paying the rest early
 
-Loan: the E1 schedule, penalty 5.00%, grace 3 days. Instalment 1 (2,166.67) was paid on 15 Feb 2026. Instalment 2 (due 15 Mar 2026) was not paid, so a penalty was charged on 19 Mar 2026. Payoff date: 25 Mar 2026.
+Loan: the E1 schedule, penalty 5.00%, grace 3 days. Instalment 1 (2,166.67) was paid on 15 Feb 2026. Instalment 2 (due 15 Mar 2026) was not paid, so a penalty was charged on 19 Mar 2026.
 
-State just before the payoff:
+State on 25 Mar 2026:
 
 | No. | Due date | Unpaid penalty | Unpaid interest | Unpaid principal | Unpaid total | Status |
 |---|---|---|---|---|---|---|
@@ -407,69 +399,10 @@ State just before the payoff:
 | Total owed | | 108.33 | 2,500.00 | 8,333.33 | 10,941.66 | |
 
 - Penalty on instalment 2: 2,166.67 x 5.00% = 108.3335 -> 108.33.
-- Total owed (all future interest included): 13,000.00 - 2,166.67 + 108.33 = 10,941.66.
+- A payment of 10,941.66 (13,000.00 - 2,166.67 + 108.33) dated 25 Mar 2026 pays everything, oldest instalment first. Every instalment is Paid and the loan is Fully paid. No interest is taken off.
+- Undoing that payment brings the loan back to the state above.
 
-**Case A: discount 2,000.00** (reason: "early payoff"). Cash = 10,941.66 - 2,000.00 = 8,941.66. The discount fits inside the unpaid interest (2,500.00), so only interest is reduced, latest instalment first.
-
-Discount:
-
-| Instalment | Interest discounted | Penalty discounted | Principal discounted | Total |
-|---|---|---|---|---|
-| 6 | 500.00 | 0.00 | 0.00 | 500.00 |
-| 5 | 500.00 | 0.00 | 0.00 | 500.00 |
-| 4 | 500.00 | 0.00 | 0.00 | 500.00 |
-| 3 | 500.00 | 0.00 | 0.00 | 500.00 |
-| Total | 2,000.00 | 0.00 | 0.00 | 2,000.00 |
-
-Cash, oldest instalment first:
-
-| Instalment | Penalty | Interest | Principal | Total |
-|---|---|---|---|---|
-| 2 | 108.33 | 500.00 | 1,666.67 | 2,275.00 |
-| 3 | 0.00 | 0.00 | 1,666.67 | 1,666.67 |
-| 4 | 0.00 | 0.00 | 1,666.67 | 1,666.67 |
-| 5 | 0.00 | 0.00 | 1,666.67 | 1,666.67 |
-| 6 | 0.00 | 0.00 | 1,666.65 | 1,666.65 |
-| Total | 108.33 | 500.00 | 8,333.33 | 8,941.66 |
-
-**Case B: discount 2,700.00.** Cash = 10,941.66 - 2,700.00 = 8,241.66. The discount takes all unpaid interest (2,500.00), then the penalty (108.33), then principal: 2,700.00 - 2,500.00 - 108.33 = 91.67.
-
-Discount:
-
-| Instalment | Interest discounted | Penalty discounted | Principal discounted | Total |
-|---|---|---|---|---|
-| 6 | 500.00 | 0.00 | 91.67 | 591.67 |
-| 5 | 500.00 | 0.00 | 0.00 | 500.00 |
-| 4 | 500.00 | 0.00 | 0.00 | 500.00 |
-| 3 | 500.00 | 0.00 | 0.00 | 500.00 |
-| 2 | 500.00 | 108.33 | 0.00 | 608.33 |
-| Total | 2,500.00 | 108.33 | 91.67 | 2,700.00 |
-
-Cash, oldest instalment first:
-
-| Instalment | Penalty | Interest | Principal | Total |
-|---|---|---|---|---|
-| 2 | 0.00 | 0.00 | 1,666.67 | 1,666.67 |
-| 3 | 0.00 | 0.00 | 1,666.67 | 1,666.67 |
-| 4 | 0.00 | 0.00 | 1,666.67 | 1,666.67 |
-| 5 | 0.00 | 0.00 | 1,666.67 | 1,666.67 |
-| 6 | 0.00 | 0.00 | 1,574.98 | 1,574.98 |
-| Total | 0.00 | 0.00 | 8,241.66 | 8,241.66 |
-
-**Case C: discount 10,941.66** (100%, reason required). Cash = 10,941.66 - 10,941.66 = 0.00.
-
-| Instalment | Interest discounted | Penalty discounted | Principal discounted | Total |
-|---|---|---|---|---|
-| 6 | 500.00 | 0.00 | 1,666.65 | 2,166.65 |
-| 5 | 500.00 | 0.00 | 1,666.67 | 2,166.67 |
-| 4 | 500.00 | 0.00 | 1,666.67 | 2,166.67 |
-| 3 | 500.00 | 0.00 | 1,666.67 | 2,166.67 |
-| 2 | 500.00 | 108.33 | 1,666.67 | 2,275.00 |
-| Total | 2,500.00 | 108.33 | 8,333.33 | 10,941.66 |
-
-In all three cases every instalment is Paid, total owed is 0.00 and the loan is Fully paid. The schedule itself is not rewritten.
-
-### E9. Backdated payment, then its reversal
+### E9. An earlier payment entered late
 
 Loan: the E1 schedule, penalty 5.00%, grace 3 days.
 
@@ -478,26 +411,10 @@ Loan: the E1 schedule, penalty 5.00%, grace 3 days.
 | Instalment | Penalty | Interest | Principal | Total |
 |---|---|---|---|---|
 | 1 | 108.33 | 500.00 | 1,666.67 | 2,275.00 |
-| Total | 108.33 | 500.00 | 1,666.67 | 2,275.00 |
 
 Total owed: 13,000.00 + 108.33 - 2,275.00 = 10,833.33.
 
-**Step 2.** On 3 Mar 2026 the lender records payment Y, backdated: 2,166.67 dated 16 Feb 2026. The loan is replayed by payment date, so Y comes first. Instalment 1 is paid inside grace and its penalty disappears.
-
-Payment Y:
-
-| Instalment | Penalty | Interest | Principal | Total |
-|---|---|---|---|---|
-| 1 | 0.00 | 500.00 | 1,666.67 | 2,166.67 |
-| Total | 0.00 | 500.00 | 1,666.67 | 2,166.67 |
-
-Payment X, replayed (the 108.33 that paid the penalty now moves on):
-
-| Instalment | Penalty | Interest | Principal | Total |
-|---|---|---|---|---|
-| 2 | 0.00 | 500.00 | 1,666.67 | 2,166.67 |
-| 3 | 0.00 | 108.33 | 0.00 | 108.33 |
-| Total | 0.00 | 608.33 | 1,666.67 | 2,275.00 |
+**Step 2.** On 3 Mar 2026 the lender finds that 2,166.67 (payment Y) was also paid, on 16 Feb 2026. Y cannot be entered while X is later, so the lender undoes X, records Y, then records X again. Y pays instalment 1 inside grace and its penalty disappears; X then pays instalment 2 and 108.33 of instalment 3.
 
 State on 3 Mar 2026:
 
@@ -513,23 +430,9 @@ State on 3 Mar 2026:
 
 Total owed: 13,000.00 - 2,166.67 - 2,275.00 = 8,558.33.
 
-**Step 3.** The lender reverses Y (reason: "entered on the wrong loan"). The replay uses X alone. The penalty of 108.33 is back and X is allocated as in step 1.
+**Step 3.** Y turns out to belong to another loan. The lender undoes X, then Y, and records X again. The penalty of 108.33 is back and X is allocated as in step 1. Total owed: 10,833.33. Every entry and undo stays in the history.
 
-State on 3 Mar 2026:
-
-| No. | Due date | Unpaid penalty | Unpaid interest | Unpaid principal | Unpaid total | Status |
-|---|---|---|---|---|---|---|
-| 1 | 15 Feb 2026 | 0.00 | 0.00 | 0.00 | 0.00 | Paid |
-| 2 | 15 Mar 2026 | 0.00 | 500.00 | 1,666.67 | 2,166.67 | Upcoming |
-| 3 | 15 Apr 2026 | 0.00 | 500.00 | 1,666.67 | 2,166.67 | Upcoming |
-| 4 | 15 May 2026 | 0.00 | 500.00 | 1,666.67 | 2,166.67 | Upcoming |
-| 5 | 15 Jun 2026 | 0.00 | 500.00 | 1,666.67 | 2,166.67 | Upcoming |
-| 6 | 15 Jul 2026 | 0.00 | 500.00 | 1,666.65 | 2,166.65 | Upcoming |
-| Total owed | | 0.00 | 2,500.00 | 8,333.33 | 10,833.33 | |
-
-Total owed: 10,833.33, the same as after step 1. Both Y and its reversal stay in the history.
-
-**Refused variant.** Suppose X had instead paid everything: 13,000.00 + 108.33 = 13,108.33. Entering Y would remove the penalty, so only 13,000.00 - 2,166.67 = 10,833.33 would be left for X, and 13,108.33 - 10,833.33 = 2,275.00 would have no instalment to go to. Y is refused. X must be reversed first. No credit balance is kept.
+**If X had paid everything** (13,000.00 + 108.33 = 13,108.33), the loan is Fully paid and takes no payment. After undoing X and recording Y, only 10,833.33 is owed, so X cannot be recorded again for more than that.
 
 ### E10. Rounding remainder, month-end due days, refused schedule
 
@@ -593,22 +496,22 @@ None of these changes a figure above. Nothing here has been filled in.
 | 4 | Loan inputs; Due dates |
 | 5 | Loan inputs; Late penalties |
 | 6 | Payment allocation |
-| 7 | Early payoff and discount |
+| 7 | Paying early (replaced by the revision) |
 | U1, U2 | Loan inputs and limits |
 | U3 | Late penalties |
 | U4 | Payment allocation |
-| U5 | Early payoff and discount |
+| U5 | Paying early (replaced by the revision) |
 | U6, U7, U8 | Roles and actions |
-| U9 | Payment allocation; Early payoff and discount |
+| U9 | Payment allocation (date order) |
 | P1 | Down payment and fees |
 | P2 | Money and rounding |
 | P3 | Loan inputs; Flat |
 | P4 | Due dates |
 | P5 | Late penalties |
 | P6 | Partial and advance payments |
-| P7 | Early payoff and discount |
-| P8 | Payment allocation; Reversal and cancel |
-| P9 | Loan inputs; Reversal and cancel |
+| P7 | Paying early (replaced by the revision) |
+| P8 | Payment allocation; Undo and cancel |
+| P9 | Loan inputs; Undo and cancel |
 | P10 | Statuses |
 | T1 | Flat interest |
 | T2 | Diminishing balance |
@@ -616,6 +519,6 @@ None of these changes a figure above. Nothing here has been filled in.
 | T4 | Down payment and fees |
 | T5 | Due dates |
 | T6, T7 | Payment allocation |
-| T8, T9 | Reversal and cancel |
+| T8, T9 | Undo and cancel |
 | T10 | Statuses |
 | T11 | Glossary |

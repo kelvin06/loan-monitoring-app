@@ -7,7 +7,7 @@ export interface SeedLoan extends Omit<LoanState, 'principal' | 'instalmentCount
   loanAmount: number
   downPayment: number
   principals: number[]
-  entries: (Omit<LoanState['entries'][number], 'id' | 'targetId'> & { reason: string | null })[]
+  entries: (Omit<LoanState['entries'][number], 'id' | 'targetId'> & { reason: string | null; targetSeq: number | null })[]
 }
 
 export function manilaToday(seconds: number): string
