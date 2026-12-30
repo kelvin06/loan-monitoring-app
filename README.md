@@ -19,7 +19,7 @@ Then make the secret and the admin (both once, below), and start the app:
 npm run dev
 ```
 
-`db:migrate` creates the local database under `.wrangler/` and applies `migrations/`. If it asks to continue, answer `y`. Open the address that `npm run dev` prints (normally http://localhost:5173). The home page should say "Database is answering"; "Database check failed" usually means the migration has not been applied. `/api/health` answers `{"ok":true,"db":true}` when the database is ready, and 503 if the migration has not been applied.
+`db:migrate` creates the local database under `.wrangler/` and applies `migrations/`. If it asks to continue, answer `y`. Open the address that `npm run dev` prints (normally http://localhost:5173). The app opens on the sign-in page. `/api/health` answers `{"ok":true,"db":true}` when the database is ready, and 503 if the migration has not been applied.
 
 ## The secret
 
@@ -96,7 +96,7 @@ src/shared/    types both sides use
 scripts/       owner scripts: the admin account, test run data
 test-run/      config of the test run mode (fake secret)
 test/worker/   API and schema tests, run inside the Workers runtime
-test/node/     applies the migration with wrangler; tests the web app's API client and the admin script
+test/node/     applies the migration with wrangler; tests the web app's API client, page rules and form checks, and the admin script
 docs/          loan rules and data model
 ```
 
