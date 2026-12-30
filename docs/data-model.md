@@ -149,6 +149,17 @@ The HTTP contract is in `src/shared/api.ts`. Every `/api/lenders` route is admin
 - **Edit, suspend, reactivate:** saving what is already there succeeds and writes no audit row. A change of letter case alone is saved and audited and keeps the sessions. `lender.update` records old and new name and email, in one batch; its audit row is inserted before the updates so that it reads the old values.
 - **Reset:** allowed on a suspended lender, which stays suspended. It also clears the lender's account lockout counter, not the source counter. It is recorded as `password.reset` on the account. Of two resets, the last one wins.
 
+### Borrower management, as built
+
+Every `/api/borrowers` route is lender only, on that lender's own borrowers; another role gets 403 `forbidden`, whatever the id or body. Another lender's borrower id answers the same 404 as a missing one, decided before the body is read. A suspended lender has no session, so it gets 401; if it is suspended while a write is on its way, the answer is 401 and nothing is written.
+
+- **List and search:** a `POST` (with the Origin check), so no name or email is in a URL. The text is matched literally against name or email with `instr(lower(...))`, so only ASCII letters ignore case; at most 254 characters. Ordered by name ignoring case, then id; 50 per page with the total of all matches; a page past the end is empty.
+- **Figures:** the loan count includes every loan. Total owed is the engine's total owed of the active loans as of today in Manila (interest not yet due and penalties included); paid and cancelled loans add nothing. A borrower with a loan that cannot be calculated has a total of `null`; other borrowers are not affected. The detail lists each loan's release date, principal, total owed, overdue amount and status, latest release first, read only.
+- **Fields:** name as for a lender's; email ASCII as above, unique among the lender's borrowers ignoring case; mobile trimmed, 7 to 20 characters of digits, spaces, `+` and `-`, with at least 7 digits; address optional, trimmed, stored empty as `NULL`, one line, at most 200 characters, no control or bidi characters. No ID numbers are kept, and a borrower is never deleted.
+- **Create:** as for a lender (request key looked up first, per lender; no password on a repeat).
+- **Edit:** saving what is already there writes nothing. `borrower.update` records `{"fields": [...]}`, the names of the changed fields, and no values except the old and new email when the email changed. A new email (more than letter case) ends that borrower's sessions.
+- **Reset:** ends that borrower's sessions, clears its login's lockout counter (not the source counter) and is recorded as `password.reset` on the account.
+
 **Borrower responses** contain only: the lender's name, own name and contact details, own loans, fees, down payment, schedule, derived figures, entries (type, date, cash, discount, reversed mark) and cancel date. They never contain `reason`, `request_key`, `created_by` or other people's details.
 
 **While a lender is suspended** its borrowers can sign in, view, change their own password and sign out. Penalties keep computing because they are derived. Borrowers cannot get a password reset until reactivation.

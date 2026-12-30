@@ -4,7 +4,7 @@
 // The only functions without a context are the ones that run before there is one (sign-in, lockout,
 // session lookup, sign-out).
 // The admin functions are the one place that takes a lender id; each checks ctx.role first.
-import type { LenderStatus, LenderSummary, Role } from '../shared/api'
+import type { Borrower, LenderStatus, LenderSummary, Role } from '../shared/api'
 import type { PasswordHash } from './credentials.mjs'
 import type { EntryType, LoanState } from './engine/replay'
 
@@ -448,7 +448,6 @@ export async function resetLenderPassword(
 }
 
 interface LoanRow {
-  lender_id: number
   id: number
   principal_centavos: number
   instalment_count: number
@@ -476,26 +475,17 @@ interface EventRow {
   target_event_id: number | null
 }
 
-/**
- * Every lender's loans as the engine takes them, for the admin's totals: amounts and dates only, no
- * borrower, name or reason. The three reads are one batch, so they show the same moment.
- */
-export async function readLoanBooks(db: D1Database, ctx: Ctx): Promise<Map<number, LoanState[]>> {
-  adminOnly(ctx)
-  const [loans, instalments, events] = await db.batch([
-    db.prepare(
-      `SELECT lender_id, id, principal_centavos, instalment_count, release_date, penalty_bp, grace_days FROM loans`,
-    ),
-    db.prepare(`SELECT loan_id, number, due_date, principal_centavos, interest_centavos FROM instalments`),
-    db.prepare(
-      `SELECT loan_id, id, seq, type, event_date, cash_centavos, discount_centavos, target_event_id FROM loan_events`,
-    ),
-  ])
+interface LoanBookRows {
+  loans: D1Result
+  instalments: D1Result
+  events: D1Result
+}
 
-  const books = new Map<number, LoanState[]>()
-  const byLoan = new Map<number, LoanState>()
-  for (const row of loans!.results as LoanRow[]) {
-    const loan: LoanState = {
+/** The three reads as the engine takes them, by loan id, each with its row of `loans`. */
+function assembleLoans<Row extends LoanRow>({ loans, instalments, events }: LoanBookRows) {
+  const byId = new Map<number, { row: Row; state: LoanState }>()
+  for (const row of loans.results as Row[]) {
+    const state: LoanState = {
       principal: row.principal_centavos,
       instalmentCount: row.instalment_count,
       releaseDate: row.release_date,
@@ -504,21 +494,18 @@ export async function readLoanBooks(db: D1Database, ctx: Ctx): Promise<Map<numbe
       instalments: [],
       entries: [],
     }
-    byLoan.set(row.id, loan)
-    const book = books.get(row.lender_id)
-    if (book) book.push(loan)
-    else books.set(row.lender_id, [loan])
+    byId.set(row.id, { row, state })
   }
-  for (const row of instalments!.results as InstalmentRow[]) {
-    byLoan.get(row.loan_id)?.instalments.push({
+  for (const row of instalments.results as InstalmentRow[]) {
+    byId.get(row.loan_id)?.state.instalments.push({
       number: row.number,
       dueDate: row.due_date,
       principal: row.principal_centavos,
       interest: row.interest_centavos,
     })
   }
-  for (const row of events!.results as EventRow[]) {
-    byLoan.get(row.loan_id)?.entries.push({
+  for (const row of events.results as EventRow[]) {
+    byId.get(row.loan_id)?.state.entries.push({
       id: row.id,
       seq: row.seq,
       type: row.type,
@@ -528,7 +515,275 @@ export async function readLoanBooks(db: D1Database, ctx: Ctx): Promise<Map<numbe
       targetId: row.target_event_id,
     })
   }
+  return byId
+}
+
+const LOAN_COLUMNS = 'id, principal_centavos, instalment_count, release_date, penalty_bp, grace_days'
+const INSTALMENT_COLUMNS = 'loan_id, number, due_date, principal_centavos, interest_centavos'
+const EVENT_COLUMNS = 'loan_id, id, seq, type, event_date, cash_centavos, discount_centavos, target_event_id'
+
+/**
+ * Every lender's loans as the engine takes them, for the admin's totals: amounts and dates only, no
+ * borrower, name or reason. The three reads are one batch, so they show the same moment.
+ */
+export async function readLoanBooks(db: D1Database, ctx: Ctx): Promise<Map<number, LoanState[]>> {
+  adminOnly(ctx)
+  const [loans, instalments, events] = await db.batch([
+    db.prepare(`SELECT lender_id, ${LOAN_COLUMNS} FROM loans`),
+    db.prepare(`SELECT ${INSTALMENT_COLUMNS} FROM instalments`),
+    db.prepare(`SELECT ${EVENT_COLUMNS} FROM loan_events`),
+  ])
+
+  const books = new Map<number, LoanState[]>()
+  const loaded = assembleLoans<LoanRow & { lender_id: number }>({
+    loans: loans!,
+    instalments: instalments!,
+    events: events!,
+  })
+  for (const { row, state } of loaded.values()) {
+    const book = books.get(row.lender_id)
+    if (book) book.push(state)
+    else books.set(row.lender_id, [state])
+  }
   return books
+}
+
+// Borrowers, as their lender manages them. Every statement is scoped by ctx.lenderId.
+
+function lenderOnly(ctx: Ctx): number {
+  if (ctx.role !== 'lender' || ctx.lenderId === null) throw new Error('lender only')
+  return ctx.lenderId
+}
+
+/** A borrower with its login, driven from the accounts so that the lender's index is used. */
+const BORROWER_FROM = `FROM accounts a JOIN borrowers b ON b.id = a.borrower_id AND b.lender_id = a.lender_id
+  WHERE a.lender_id = ?1 AND a.role = 'borrower'`
+const BORROWER = `SELECT b.id, b.name, a.email, b.mobile, b.address ${BORROWER_FROM}`
+
+/** `?2 = ''` is everyone. instr takes the text literally; lower() changes ASCII letters only. */
+const MATCHES = `(?2 = '' OR instr(lower(b.name), lower(?2)) > 0 OR instr(lower(a.email), lower(?2)) > 0)`
+
+/** One page of the lender's borrowers and the number of matches, read at the same moment. */
+export async function searchBorrowers(
+  db: D1Database,
+  ctx: Ctx,
+  query: { search: string; limit: number; offset: number },
+): Promise<{ borrowers: Borrower[]; total: number }> {
+  const lenderId = lenderOnly(ctx)
+  const [count, page] = await db.batch([
+    db.prepare(`SELECT count(*) AS total ${BORROWER_FROM} AND ${MATCHES}`).bind(lenderId, query.search),
+    db
+      .prepare(`${BORROWER} AND ${MATCHES} ORDER BY b.name COLLATE NOCASE, b.id LIMIT ?3 OFFSET ?4`)
+      .bind(lenderId, query.search, query.limit, query.offset),
+  ])
+  return { borrowers: page!.results as Borrower[], total: (count!.results[0] as { total: number }).total }
+}
+
+export function getBorrower(db: D1Database, ctx: Ctx, borrowerId: number): Promise<Borrower | null> {
+  return db.prepare(`${BORROWER} AND a.borrower_id = ?2`).bind(lenderOnly(ctx), borrowerId).first<Borrower>()
+}
+
+export function findBorrowerByRequestKey(db: D1Database, ctx: Ctx, requestKey: string): Promise<Borrower | null> {
+  return db.prepare(`${BORROWER} AND b.request_key = ?2`).bind(lenderOnly(ctx), requestKey).first<Borrower>()
+}
+
+/** Whether another of this lender's borrowers signs in with this email. */
+export async function borrowerEmailTaken(
+  db: D1Database,
+  ctx: Ctx,
+  email: string,
+  exceptBorrowerId: number | null = null,
+): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 FROM accounts WHERE lender_id = ?1 AND role = 'borrower' AND email = ?2
+         AND (?3 IS NULL OR borrower_id <> ?3)`,
+    )
+    .bind(lenderOnly(ctx), email, exceptBorrowerId)
+    .first()
+  return row !== null
+}
+
+export async function ownLenderSuspended(db: D1Database, ctx: Ctx): Promise<boolean> {
+  const row = await db
+    .prepare(`SELECT 1 FROM lenders WHERE id = ?1 AND status = 'suspended'`)
+    .bind(lenderOnly(ctx))
+    .first()
+  return row !== null
+}
+
+export interface BorrowerLoanState {
+  id: number
+  borrowerId: number
+  state: LoanState
+}
+
+/**
+ * The loans of these borrowers of this lender, as the engine takes them: amounts and dates only, no
+ * reason, request key or author. Three reads in one batch, however many borrowers and loans.
+ */
+export async function readBorrowerLoans(
+  db: D1Database,
+  ctx: Ctx,
+  borrowerIds: number[],
+): Promise<BorrowerLoanState[]> {
+  const lenderId = lenderOnly(ctx)
+  if (borrowerIds.length === 0) return []
+  const theirs = `lender_id = ?1 AND borrower_id IN (SELECT value FROM json_each(?2))`
+  const theirLoans = `lender_id = ?1 AND loan_id IN (SELECT id FROM loans WHERE ${theirs})`
+  const ids = JSON.stringify(borrowerIds)
+  const [loans, instalments, events] = await db.batch(
+    [
+      `SELECT borrower_id, ${LOAN_COLUMNS} FROM loans WHERE ${theirs}`,
+      `SELECT ${INSTALMENT_COLUMNS} FROM instalments WHERE ${theirLoans}`,
+      `SELECT ${EVENT_COLUMNS} FROM loan_events WHERE ${theirLoans}`,
+    ].map((sql) => db.prepare(sql).bind(lenderId, ids)),
+  )
+  const loaded = assembleLoans<LoanRow & { borrower_id: number }>({
+    loans: loans!,
+    instalments: instalments!,
+    events: events!,
+  })
+  return [...loaded.values()].map(({ row, state }) => ({ id: row.id, borrowerId: row.borrower_id, state }))
+}
+
+/**
+ * The borrower, its login with a temporary password and the audit row, all or nothing. Throws when the
+ * database refuses: request key or email already used, or the lender suspended.
+ */
+export async function insertBorrower(
+  db: D1Database,
+  ctx: Ctx,
+  borrower: {
+    name: string
+    mobile: string
+    address: string | null
+    email: string
+    requestKey: string
+    password: PasswordHash
+    now: number
+    expiresAt: number
+  },
+): Promise<void> {
+  const lenderId = lenderOnly(ctx)
+  const { password, requestKey, now } = borrower
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO borrowers (lender_id, name, mobile, address, request_key, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
+      )
+      .bind(lenderId, borrower.name, borrower.mobile, borrower.address, requestKey, now),
+    db
+      .prepare(
+        `INSERT INTO accounts (role, lender_id, borrower_id, email, password_hash, password_salt, hash_algorithm,
+           hash_cost, must_change_password, temp_expires_at, password_set_at, created_at)
+         SELECT 'borrower', lender_id, id, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?9
+         FROM borrowers WHERE lender_id = ?1 AND request_key = ?2`,
+      )
+      .bind(
+        lenderId,
+        requestKey,
+        borrower.email,
+        password.hash,
+        password.salt,
+        password.algorithm,
+        password.cost,
+        borrower.expiresAt,
+        now,
+      ),
+    db
+      .prepare(
+        `INSERT INTO audit_log (at, actor_account_id, action, lender_id, record_type, record_id)
+         SELECT ?3, ?4, 'borrower.create', lender_id, 'borrower', id
+         FROM borrowers WHERE lender_id = ?1 AND request_key = ?2`,
+      )
+      .bind(lenderId, requestKey, now, ctx.accountId),
+  ])
+}
+
+/**
+ * Saves a borrower's details and login email with the audit row, which is written first, from the
+ * stored values: the names of the changed fields, and the old and new email if that changed. Nothing is
+ * written if nothing differs or the lender is suspended (a change of email case alone would otherwise
+ * get past the triggers); the answer is false for the latter. A trigger ends the borrower's sessions
+ * when the email changes by more than case. Throws when the database refuses the change.
+ */
+export async function updateBorrower(
+  db: D1Database,
+  ctx: Ctx,
+  borrowerId: number,
+  change: { name: string; mobile: string; address: string | null; email: string; now: number },
+): Promise<boolean> {
+  const lenderId = lenderOnly(ctx)
+  const { name, mobile, address, email, now } = change
+  const active = `EXISTS (SELECT 1 FROM lenders WHERE id = ?2 AND status = 'active')`
+  const results = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO audit_log (at, actor_account_id, action, lender_id, record_type, record_id,
+           old_values, new_values)
+         SELECT ?7, ?8, 'borrower.update', b.lender_id, 'borrower', b.id,
+           CASE WHEN a.email <> ?6 COLLATE BINARY THEN json_object('email', a.email) END,
+           json_patch(
+             json_object('fields', json((SELECT json_group_array(value) FROM json_each(json_array(
+               CASE WHEN b.name <> ?3 THEN 'name' END,
+               CASE WHEN a.email <> ?6 COLLATE BINARY THEN 'email' END,
+               CASE WHEN b.mobile <> ?4 THEN 'mobile' END,
+               CASE WHEN b.address IS NOT ?5 THEN 'address' END)) WHERE value IS NOT NULL))),
+             json_object('email', CASE WHEN a.email <> ?6 COLLATE BINARY THEN ?6 END))
+         FROM accounts a JOIN borrowers b ON b.id = a.borrower_id AND b.lender_id = a.lender_id
+         WHERE a.lender_id = ?2 AND a.role = 'borrower' AND a.borrower_id = ?1 AND ${active}
+           AND (b.name <> ?3 OR b.mobile <> ?4 OR b.address IS NOT ?5 OR a.email <> ?6 COLLATE BINARY)`,
+      )
+      .bind(borrowerId, lenderId, name, mobile, address, email, now, ctx.accountId),
+    db
+      .prepare(
+        `UPDATE borrowers SET name = ?3, mobile = ?4, address = ?5
+         WHERE id = ?1 AND lender_id = ?2 AND ${active} AND (name <> ?3 OR mobile <> ?4 OR address IS NOT ?5)`,
+      )
+      .bind(borrowerId, lenderId, name, mobile, address),
+    db
+      .prepare(
+        `UPDATE accounts SET email = ?3
+         WHERE borrower_id = ?1 AND lender_id = ?2 AND role = 'borrower' AND ${active} AND email <> ?3 COLLATE BINARY`,
+      )
+      .bind(borrowerId, lenderId, email),
+    db.prepare(`SELECT 1 FROM lenders WHERE id = ?1 AND status = 'active'`).bind(lenderId),
+  ])
+  return results[3]!.results.length > 0
+}
+
+/**
+ * Gives the borrower's login a new temporary password: a trigger ends its sessions. In the same batch
+ * the audit row is written and the login's lockout counter (not the source counter) is cleared. Throws
+ * when the database refuses it because the lender is suspended.
+ */
+export async function resetBorrowerPassword(
+  db: D1Database,
+  ctx: Ctx,
+  borrowerId: number,
+  reset: { password: PasswordHash; lockoutKey: string; now: number; expiresAt: number },
+): Promise<void> {
+  const lenderId = lenderOnly(ctx)
+  const { password, now } = reset
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE accounts SET password_hash = ?3, password_salt = ?4, hash_algorithm = ?5, hash_cost = ?6,
+           must_change_password = 1, temp_expires_at = ?7, password_set_at = ?8, password_reset_at = ?8
+         WHERE borrower_id = ?1 AND lender_id = ?2 AND role = 'borrower'`,
+      )
+      .bind(borrowerId, lenderId, password.hash, password.salt, password.algorithm, password.cost, reset.expiresAt, now),
+    db
+      .prepare(
+        `INSERT INTO audit_log (at, actor_account_id, action, lender_id, record_type, record_id)
+         SELECT ?4, ?5, 'password.reset', lender_id, 'account', id
+         FROM accounts WHERE borrower_id = ?1 AND lender_id = ?2 AND role = 'borrower' AND password_hash = ?3`,
+      )
+      .bind(borrowerId, lenderId, password.hash, now, ctx.accountId),
+    db.prepare(`DELETE FROM sign_in_throttle WHERE kind = 'account' AND key_hash = ?1`).bind(reset.lockoutKey),
+  ])
 }
 
 /** The signed-in lender's own record. */

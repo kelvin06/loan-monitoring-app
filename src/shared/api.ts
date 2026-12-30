@@ -21,6 +21,15 @@
 //
 // Lender only (same refusals):
 //   GET  /api/lender/self                                        -> LenderSelfResponse
+//
+// Lender only (same refusals). The lender is always the signed-in one.
+//   POST /api/borrowers/search              SearchBorrowersRequest -> BorrowerListResponse
+//   POST /api/borrowers                     CreateBorrowerRequest  -> CreateBorrowerResponse
+//   GET  /api/borrowers/:id                                        -> BorrowerDetailResponse
+//   POST /api/borrowers/:id/update          UpdateBorrowerRequest  -> BorrowerResponse
+//   POST /api/borrowers/:id/reset-password  (no body)              -> ResetBorrowerPasswordResponse
+// An `:id` that is not one of the lender's borrowers answers 404 `not_found`, whatever the body.
+// Search is a POST so that no name or email is ever in a URL.
 
 export interface HealthResponse {
   ok: true
@@ -136,10 +145,106 @@ export interface LenderSelfResponse {
   }
 }
 
+export interface SearchBorrowersRequest {
+  /**
+   * Part of a name or email, taken literally, ignoring the case of ASCII letters only; at most 254
+   * characters after trimming. Leave out or send '' for everyone.
+   */
+  search?: string
+  /** A whole number from 1; 1 if left out. A page past the end is empty. */
+  page?: number
+}
+
+export interface Borrower {
+  id: number
+  name: string
+  /** The login email. */
+  email: string
+  mobile: string
+  address: string | null
+}
+
+export interface BorrowerListItem {
+  id: number
+  name: string
+  email: string
+  mobile: string
+  /** Every loan, whatever its status. */
+  loanCount: number
+  /**
+   * Total owed on the active loans as of today in Manila, interest not yet due and penalties
+   * included. null when one of this borrower's loans cannot be calculated.
+   */
+  totalOwedCentavos: number | null
+}
+
+/** Ordered by name, ignoring case, then by id. */
+export interface BorrowerListResponse {
+  borrowers: BorrowerListItem[]
+  /** Borrowers matching the search, on all pages. */
+  total: number
+  page: number
+  /** 50. */
+  pageSize: number
+}
+
+export type LoanStatus = 'active' | 'fully_paid' | 'cancelled'
+
+export interface BorrowerLoan {
+  id: number
+  /** YYYY-MM-DD */
+  releaseDate: string
+  principalCentavos: number
+  /** Worked out as of today in Manila; null when this loan cannot be calculated. */
+  figures: { status: LoanStatus; totalOwedCentavos: number; overdueCentavos: number } | null
+}
+
+export interface BorrowerDetailResponse {
+  borrower: Borrower
+  /** As in the list. */
+  totalOwedCentavos: number | null
+  /** Latest release first. */
+  loans: BorrowerLoan[]
+}
+
+export interface BorrowerResponse {
+  borrower: Borrower
+}
+
+export interface UpdateBorrowerRequest {
+  /** The same rule as a lender's name. */
+  name: string
+  /** ASCII without spaces, at most 254. Changing it (case aside) signs the borrower out. */
+  email: string
+  /** 7 to 20 characters after trimming: digits, spaces, + and -, at least 7 of them digits. */
+  mobile: string
+  /** One line, at most 200 characters after trimming, no control or bidi characters. '' for none. */
+  address: string
+}
+
+export interface CreateBorrowerRequest extends Omit<UpdateBorrowerRequest, 'address'> {
+  /** May be left out. */
+  address?: string
+  /** As for CreateLenderRequest. */
+  requestKey: string
+}
+
+/**
+ * The lender's code, which the borrower also needs to sign in, is in SessionUser. `alreadyCreated`
+ * as for CreateLenderResponse.
+ */
+export type CreateBorrowerResponse =
+  | (BorrowerResponse & TemporaryPassword & { alreadyCreated: false })
+  | (BorrowerResponse & { alreadyCreated: true })
+
+export type ResetBorrowerPasswordResponse = BorrowerResponse & TemporaryPassword
+
 export type ApiErrorCode =
   | 'invalid_request' // 400: missing or wrongly typed fields, not JSON
-  | 'invalid_name' // 400: lender name
-  | 'invalid_email' // 400: lender email
+  | 'invalid_name' // 400: lender or borrower name
+  | 'invalid_email' // 400: lender or borrower email
+  | 'invalid_mobile' // 400: borrower mobile number
+  | 'invalid_address' // 400: borrower address
   | 'password_length' // 400: new password
   | 'password_unchanged' // 400: new password is the current one
   | 'wrong_password' // 400: current password, on change
@@ -152,7 +257,7 @@ export type ApiErrorCode =
   | 'lender_suspended' // 403: sign-in, said only after the right password
   | 'not_found' // 404
   | 'method_not_allowed' // 405
-  | 'email_taken' // 409: another lender or the admin signs in with it
+  | 'email_taken' // 409: another login uses it (lender: a lender or the admin; borrower: the same lender's)
   | 'payload_too_large' // 413
   | 'locked' // 429: sign-in and change password
   | 'db_unavailable' // 503

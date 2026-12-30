@@ -55,11 +55,11 @@ await run(async () => {
     )
   }
 
-  async function borrower(code, name, email, state, note) {
+  async function borrower(code, name, email, state, note, address) {
     const key = `seed-${code}-${name.split(' ')[0]}`
     statements.push(
-      `INSERT INTO borrowers (lender_id, name, mobile, request_key)
-       VALUES (${lenderId(code)}, ${text(name)}, '0900 000 0000', '${key}')`,
+      `INSERT INTO borrowers (lender_id, name, mobile, address, request_key)
+       VALUES (${lenderId(code)}, ${text(name)}, '0900 000 0000', ${address ? text(address) : 'NULL'}, '${key}')`,
     )
     await account('borrower', email, state, code, note, key)
   }
@@ -68,9 +68,10 @@ await run(async () => {
 
   lender('DEMA23', 'Demo Lending')
   await account('lender', 'lender@example.com', 'ready', 'DEMA23', 'Demo Lending')
-  await borrower('DEMA23', 'Ana Sample', 'ana@example.com', 'ready', '')
+  await borrower('DEMA23', 'Ana Sample', 'ana@example.com', 'ready', '', '1 Sample Street, Invented City')
   await borrower('DEMA23', 'Ben Sample', 'ben@example.com', 'temporary', 'must change password')
   await borrower('DEMA23', 'Cora Sample', 'cora@example.com', 'expired', 'temporary password expired')
+  await borrower('DEMA23', 'Dino Sample', 'dino@example.com', 'temporary', 'no loans')
   statements.push(...seedLoanStatements(today, 'DEMA23'))
 
   lender('NEWB23', 'New Lending')
@@ -88,6 +89,24 @@ await run(async () => {
 
   lender('PAST23', 'Past Lending')
   await account('lender', 'past@example.com', 'expired', 'PAST23', 'temporary password expired: reset it')
+
+  // Enough borrowers for a second page. They share one temporary password, which is not shown.
+  lender('MANY23', 'Many Lending')
+  await account('lender', 'many@example.com', 'ready', 'MANY23', '55 borrowers, for paging')
+  const shared = await newPasswordHash(where.secret, newTemporaryPassword())
+  for (let n = 1; n <= 55; n++) {
+    const number = String(n).padStart(2, '0')
+    const key = `seed-MANY23-${number}`
+    statements.push(
+      `INSERT INTO borrowers (lender_id, name, mobile, request_key)
+       VALUES (${lenderId('MANY23')}, 'Borrower ${number}', '0900 000 00${number}', '${key}')`,
+      `INSERT INTO accounts (role, lender_id, borrower_id, email, password_hash, password_salt, hash_algorithm,
+         hash_cost, must_change_password, temp_expires_at, password_set_at)
+       SELECT 'borrower', lender_id, id, 'borrower${number}@example.com', '${shared.hash}', '${shared.salt}',
+         '${shared.algorithm}', ${shared.cost}, 1, ${now + TEMP_PASSWORD_SECONDS}, ${now}
+       FROM borrowers WHERE request_key = '${key}'`,
+    )
+  }
 
   // So that one lender has a "last reset" to show.
   statements.push(

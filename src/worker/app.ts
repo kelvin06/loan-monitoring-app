@@ -3,6 +3,7 @@ import type { AppEnv } from './env'
 import { apiError } from './errors'
 import { sameOrigin } from './middleware'
 import { auth } from './routes/auth'
+import { borrowers } from './routes/borrowers'
 import { health } from './routes/health'
 import { lender, lenders } from './routes/lenders'
 
@@ -45,6 +46,7 @@ export function createApp({ now = clock }: { now?: () => number } = {}) {
   app.route('/api/auth', auth)
   app.route('/api/lender', lender)
   app.route('/api/lenders', lenders)
+  app.route('/api/borrowers', borrowers)
 
   return app
 }
