@@ -1136,7 +1136,6 @@ export interface EntryValues {
   type: EntryType
   date: string
   cash: number
-  discount: number
   reason: string | null
   targetId: number | null
 }
@@ -1149,8 +1148,7 @@ export function findEventByRequestKey(
 ): Promise<(EntryValues & { loanId: number }) | null> {
   return db
     .prepare(
-      `SELECT loan_id AS loanId, type, event_date AS date, cash_centavos AS cash, discount_centavos AS discount,
-         reason, target_event_id AS targetId
+      `SELECT loan_id AS loanId, type, event_date AS date, cash_centavos AS cash, reason, target_event_id AS targetId
        FROM loan_events WHERE lender_id = ?1 AND request_key = ?2`,
     )
     .bind(lenderOnly(ctx), requestKey)
@@ -1158,11 +1156,10 @@ export function findEventByRequestKey(
 }
 
 /** The audit action of each entry an insertEntry can write. */
-const ENTRY_ACTIONS = { payment: 'payment.record', payoff: 'payoff.record', reversal: 'entry.reverse' } as const
+const ENTRY_ACTIONS = { payment: 'payment.record', reversal: 'entry.reverse' } as const
 
 /**
- * A payment, payoff or reversal and its audit row, which has the date, cash, discount and target entry
- * and no reason text. `seq` is the highest number the caller read plus one, bound as a value, so that
+ * A payment or reversal and its audit row, which has the date, cash and target entry and no reason text. `seq` is the highest number the caller read plus one, bound as a value, so that
  * the database refuses it if another entry has landed since. Answers false, writing nothing, if the
  * session ended meanwhile. `loanId` must already be known to be the lender's.
  */
@@ -1173,13 +1170,13 @@ export async function insertEntry(
   session: LiveSession,
 ): Promise<boolean> {
   const lenderId = lenderOnly(ctx)
-  const { loanId, seq, type, date, cash, discount, reason, targetId, requestKey } = entry
+  const { loanId, seq, type, date, cash, reason, targetId, requestKey } = entry
   const results = await db.batch([
     db
       .prepare(
-        `INSERT INTO loan_events (lender_id, loan_id, seq, type, event_date, cash_centavos, discount_centavos,
-           reason, target_event_id, request_key, created_by, created_at)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?12, ?13 WHERE ${liveSession(11)}`,
+        `INSERT INTO loan_events (lender_id, loan_id, seq, type, event_date, cash_centavos, reason,
+           target_event_id, request_key, created_by, created_at)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?11, ?12 WHERE ${liveSession(10)}`,
       )
       .bind(
         lenderId,
@@ -1188,7 +1185,6 @@ export async function insertEntry(
         type,
         date,
         cash,
-        discount,
         reason,
         targetId,
         requestKey,
@@ -1200,7 +1196,7 @@ export async function insertEntry(
       .prepare(
         `INSERT INTO audit_log (at, actor_account_id, action, lender_id, record_type, record_id, new_values)
          SELECT ?6, ?5, ?7, lender_id, 'loan_event', id, json_object('date', event_date,
-           'cashCentavos', cash_centavos, 'discountCentavos', discount_centavos, 'targetEntryId', target_event_id)
+           'cashCentavos', cash_centavos, 'targetEntryId', target_event_id)
          FROM loan_events WHERE lender_id = ?1 AND loan_id = ?2 AND request_key = ?3 AND ${liveSession(4)}`,
       )
       .bind(lenderId, loanId, requestKey, session.tokenHash, ctx.accountId, session.now, ENTRY_ACTIONS[type]),

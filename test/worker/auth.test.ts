@@ -726,7 +726,6 @@ describe('every route, as every caller', () => {
   const bothLenders = { ...all(403), signedOut: 401, lender: 200, otherLender: 200 }
   const person = { name: 'Route Person', email: 'route@example.com', mobile: '09001234567', address: '' }
   const money = { date: '2026-01-15', amountCentavos: 100 }
-  const payoff = { date: '2026-01-15', discountCentavos: 0 }
   const loanTerms = {
     loanAmountCentavos: 1000000,
     downPaymentCentavos: 0,
@@ -783,14 +782,9 @@ describe('every route, as every caller', () => {
     // A reverse route gets a payment on the loan first, as its ':entryId'; the others find none.
     'POST /api/loans/:id/payments/preview': { body: money, expect: ownerOnly },
     'POST /api/loans/:id/payments': { body: { ...money, seq: 0, requestKey: 'route-table-key' }, expect: ownerOnly },
-    'POST /api/loans/:id/payoff/preview': { body: payoff, expect: ownerOnly },
-    'POST /api/loans/:id/payoff': {
-      body: { ...payoff, cashCentavos: 1300000, seq: 0, requestKey: 'route-table-key' },
-      expect: ownerOnly,
-    },
-    'POST /api/loans/:id/entries/:entryId/reverse/preview': { body: { reason: 'wrong loan' }, expect: ownerOnly },
+    'POST /api/loans/:id/entries/:entryId/reverse/preview': { body: {}, expect: ownerOnly },
     'POST /api/loans/:id/entries/:entryId/reverse': {
-      body: { reason: 'wrong loan', seq: 1, requestKey: 'route-table-key' },
+      body: { seq: 1, requestKey: 'route-table-key' },
       expect: ownerOnly,
     },
     'GET /api/lender/due': { expect: bothLenders },
@@ -827,8 +821,6 @@ describe('every route, as every caller', () => {
     'ALL /api/loans/:id/cancel', // 405
     'ALL /api/loans/:id/payments/preview', // 405
     'ALL /api/loans/:id/payments', // 405
-    'ALL /api/loans/:id/payoff/preview', // 405
-    'ALL /api/loans/:id/payoff', // 405
     'ALL /api/loans/:id/entries/:entryId/reverse/preview', // 405
     'ALL /api/loans/:id/entries/:entryId/reverse', // 405
     'ALL /api/lender/due', // 405
@@ -876,7 +868,7 @@ describe('every route, as every caller', () => {
     await insert('accounts', accountRow('borrower', 'target@example.com', l1.id, target)).run()
     const loan = await makeLoan(l1, { borrowerId: target })
     const id = path.startsWith('/api/borrowers/') ? target : path.startsWith('/api/loans/') ? loan : third.id
-    // Dated on the release date, so that a later payment or payoff can still be dated that day.
+    // Dated on the release date, so that a payment can still be dated that day.
     const entry = path.includes(':entryId') ? await makeEvent(l1, loan, { date: '2026-01-15' }) : 0
     const url = path.replace(':id', String(id)).replace(':entryId', String(entry))
 

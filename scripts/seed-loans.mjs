@@ -80,15 +80,12 @@ export function seedLoans(today) {
       { type: 'payment', date: addDays(past, -5), cash: 100_000 },
       { type: 'payment', date: past, cash: 500_000 },
       { type: 'payment', date: past, cash: 100_000 },
-      { type: 'reversal', date: today, targetSeq: 3, reason: 'entered on the wrong loan' },
+      { type: 'reversal', date: today, targetSeq: 3, reason: 'Undone by the lender.' },
     ]),
     // E8 before the payoff: instalment 2 is Overdue with its penalty.
     old('late', 'Ben', [onTime]),
-    // E8 case A: paid off with a discount.
-    old('paid', 'Cora', [
-      onTime,
-      { type: 'payoff', date: today, cash: 894_166, discount: 200_000, reason: 'early payoff' },
-    ]),
+    // E8: the rest paid early, in full.
+    old('paid', 'Cora', [onTime, { type: 'payment', date: today, cash: 1_094_166 }]),
     old('cancelled', 'Ana', [{ type: 'cancel', date: today, reason: 'entered twice' }]),
     // E2, one day late: Overdue inside the grace days, with no penalty yet.
     loan('DEMA23', 'Ben', 'grace', E2, addDays(today, -1), addDays(today, -20)),

@@ -49,23 +49,17 @@ const errors: Record<ApiErrorCode, { status: ContentfulStatusCode; message: stri
   date_in_future: { status: 400, message: 'The date cannot be in the future.' },
   date_before_release: { status: 400, message: 'The date cannot be before the release date.' },
   amount_above_owed: { status: 400, message: 'The amount is more than what was owed on that date.' },
-  discount_above_owed: { status: 400, message: 'The discount is more than what is owed on that date.' },
+  date_before_latest_payment: {
+    status: 400,
+    message: 'The date cannot be earlier than the latest payment. To use an earlier date, undo that payment first.',
+  },
   nothing_owed: {
     status: 409,
-    message: 'This loan is fully paid. To enter an earlier payment, reverse the later payment or the payoff first.',
+    message: 'This loan is fully paid. To enter an earlier payment, undo the latest payment first.',
   },
-  loan_has_payoff: { status: 409, message: 'This loan was paid off. Reverse the payoff first.' },
-  payoff_before_payment: {
-    status: 409,
-    message: 'The payoff date cannot be before the latest payment. Use that date or later, or reverse the payment first.',
-  },
-  would_leave_excess: {
-    status: 409,
-    message:
-      'With this payment, part of a later payment would have no instalment to go to. Reverse the later payment first, then record this one.',
-  },
-  entry_not_reversible: { status: 409, message: 'Only a payment or payoff can be reversed.' },
-  entry_already_reversed: { status: 409, message: 'This entry is already reversed.' },
+  not_latest_payment: { status: 409, message: 'Only the latest payment can be undone.' },
+  entry_not_reversible: { status: 409, message: 'Only a payment can be undone.' },
+  entry_already_reversed: { status: 409, message: 'This payment is already undone.' },
   loan_changed: {
     status: 409,
     message: 'This loan changed after the figures were shown. Nothing was recorded. Check the new figures.',

@@ -10,6 +10,8 @@
 | `totals.ts` | `lenderTotals(loans, asOf)`: active loans, principal outstanding, overdue |
 | `dates.ts`, `money.ts`, `refusal.ts` | calendar days, rounding, refusal codes and errors |
 
+The app records no payoff (loan-rules.md, revision of 2026-12-30): `checkPayoff` and the payoff discount stay here unused. Date order and "only the latest payment can be undone" are rules of the Worker (`entries.ts`), not of the engine.
+
 A new entry takes its place in replay order: by date, then entry order, so last on its date. It is refused if it is more than what is owed at that point, or if the replay of everything would then leave cash that no instalment needs (U4).
 
 A cancelled loan owes nothing: no penalties, no overdue, not counted in any total, and its instalments have no status.

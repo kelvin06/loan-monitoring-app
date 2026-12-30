@@ -71,7 +71,7 @@ A lender creates a loan for one of its borrowers, prefilled from its settings an
 
 ## Payments and the due list
 
-A lender records a payment (amount and date), pays a loan off (date, optional discount with a reason; the cash is worked out) and reverses a wrong payment or payoff with a reason. Each shows its figures first and records only if the loan has not changed since. Entries are never edited or deleted. The due list shows instalments due today and overdue.
+A lender records a payment (amount and date; "Mark as paid" takes what the oldest unpaid instalment still owes) and can undo the latest payment. Each shows its figures first and records only if the loan has not changed since. Entries are never edited or deleted, and there is no payoff discount. The due list shows instalments due today and overdue.
 
 ## Sign-in rules
 

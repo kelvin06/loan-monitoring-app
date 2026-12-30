@@ -1,14 +1,15 @@
-// Payments, payoffs and reversals: the rules around the engine's checks. HTTP is in routes/loans.ts,
-// SQL in data.ts. A preview and its write are judged by the same function, so they give the same
-// refusals and figures. `loanId` must already be known to be the lender's.
+// Payments and undoing them: the rules around the engine's checks. HTTP is in routes/loans.ts, SQL in
+// data.ts. A preview and its write are judged by the same function, so they give the same refusals and
+// figures. `loanId` must already be known to be the lender's.
+//
+// Two rules are the app's own, on top of the engine's: a payment is not dated before the latest active
+// payment, and only that latest payment can be undone (docs/loan-rules.md).
 import type {
-  ApiErrorCode,
   EntryPreviewResponse,
   LoanLedgerResponse,
   LoanStanding,
-  PayoffPreviewResponse,
+  PaymentPreviewResponse,
 } from '../shared/api'
-import { cleanedCancelReason } from '../shared/loans'
 import {
   findEventByRequestKey,
   insertEntry,
@@ -18,58 +19,67 @@ import {
   type EntryValues,
   type LiveSession,
 } from './data'
-import { manilaDate } from './engine/dates'
-import { checkPayment, checkPayoff, checkReversal } from './engine/entries'
+import { isDate, manilaDate } from './engine/dates'
+import { checkPayment, checkReversal } from './engine/entries'
 import { InconsistentLoan, type EntryRefusal } from './engine/refusal'
-import { replayLoan, type LoanReplay, type LoanState } from './engine/replay'
+import { activeEntries, replayLoan, type LoanReplay, type LoanState } from './engine/replay'
 import { shares, viewLoan } from './loans'
 import { done, fail, isRequestKey, type Result } from './rules'
 
 const UNCALCULATED = "This loan's figures cannot be calculated, so nothing can be recorded."
+/** The database asks every reversal for a reason, and the lender types none. */
+export const UNDO_REASON = 'Undone by the lender.'
 
-type Typed =
-  | { type: 'payment'; date: string; amount: number }
-  | { type: 'payoff'; date: string; discount: number; reason: string | null }
-  | { type: 'reversal'; targetId: number; reason: string | null }
-
-/** A reason is kept by the rule of a cancel reason; null if it does not meet it. */
-const reasonOf = (typed: unknown) => (typeof typed === 'string' ? cleanedCancelReason(typed) : null)
+/** `amount` null is "Mark as paid": what the oldest unpaid instalment owes on the date. */
+type Typed = { type: 'payment'; date: string; amount: number | null } | { type: 'reversal'; targetId: number }
 
 function paymentOf({ date, amountCentavos: amount }: Record<string, unknown>): Typed | null {
-  return typeof date === 'string' && typeof amount === 'number' ? { type: 'payment', date, amount } : null
-}
-
-/** With no discount there is nothing to give a reason for, and none is kept. */
-function payoffOf({ date, discountCentavos: discount, reason }: Record<string, unknown>): Typed | null {
-  if (typeof date !== 'string' || typeof discount !== 'number') return null
-  if (reason !== undefined && typeof reason !== 'string') return null
-  return { type: 'payoff', date, discount, reason: discount > 0 ? reasonOf(reason) : null }
-}
-
-function reversalOf(targetId: number, { reason }: Record<string, unknown>): Typed | null {
-  return typeof reason === 'string' ? { type: 'reversal', targetId, reason: reasonOf(reason) } : null
+  if (typeof date !== 'string' || (amount !== undefined && typeof amount !== 'number')) return null
+  return { type: 'payment', date, amount: amount ?? null }
 }
 
 /** The engine's codes that the API names or words differently. */
 function refusal(code: EntryRefusal, typed: Typed): Result<never> {
-  if (code === 'entry_not_found') return fail('not_found')
-  if (code === 'reason_required') return fail('invalid_reason')
-  if (code === 'invalid_amount' && typed.type === 'payoff') {
-    return fail(code, 'Enter a discount of 0 or more, with at most two decimals.')
+  switch (code) {
+    case 'entry_not_found':
+      return fail('not_found')
+    case 'loan_cancelled':
+      return fail(code, 'This loan is cancelled. Nothing can be recorded on it.')
+    // Only data from before payoffs were removed has one. It closed the loan, after every payment.
+    case 'loan_has_payoff':
+      return fail(typed.type === 'payment' ? 'nothing_owed' : 'not_latest_payment')
+    // Payoffs, typed reasons and backdating are not offered, so these cannot be the caller's doing.
+    case 'reason_required':
+    case 'payoff_before_payment':
+    case 'discount_above_owed':
+    case 'would_leave_excess':
+    case 'loan_has_payments':
+      throw new Error(`unexpected refusal: ${code}`)
+    default:
+      return fail(code)
   }
-  if (code === 'loan_cancelled') return fail(code, 'This loan is cancelled. Nothing can be recorded on it.')
-  if (code === 'loan_has_payoff' && typed.type === 'reversal') {
-    return fail(code, 'This payment was made before the payoff. Reverse the payoff first.')
-  }
-  return fail(code satisfies ApiErrorCode)
+}
+
+type Row = PaymentPreviewResponse['row']
+
+/** The oldest unpaid instalment on `date`, with every active payment dated up to then. */
+function oldestUnpaid(state: LoanState, date: string, today: string): Row | null {
+  if (!isDate(date) || date < state.releaseDate || date > today) return null
+  const entries = activeEntries(state, today).active.filter((entry) => entry.date <= date)
+  const row = replayLoan({ ...state, entries }, date).instalments.find((instalment) => instalment.unpaid > 0)
+  return row
+    ? { number: row.number, dueDate: row.dueDate, unpaidCentavos: row.unpaid, unpaidPenaltyCentavos: row.unpaidPenalty }
+    : null
 }
 
 interface Judged {
   entry: EntryValues & { type: Typed['type'] }
+  /** The money shown: the new payment's, or that of the one being undone. */
+  cash: number
   before: LoanReplay
   after: LoanReplay
-  /** Where the new entry goes; for a reversal, where the undone one went. */
-  allocation: LoanReplay['allocations'][number]
+  allocation: LoanReplay['allocations'][number]['cash']
+  row: Row | null
 }
 
 const highest = (state: LoanState, key: 'id' | 'seq') =>
@@ -79,32 +89,52 @@ const highest = (state: LoanState, key: 'id' | 'seq') =>
 function judge(state: LoanState, typed: Typed, today: string): Result<Judged> {
   try {
     const before = replayLoan(state, today)
+    const latest = activeEntries(state, today).active.at(-1)
     // The number the engine's checks give the new entry too.
     const newId = highest(state, 'id') + 1
-    const answer = (entry: Judged['entry'], after: LoanReplay, from = after, allocated = newId) =>
-      done({ entry, before, after, allocation: from.allocations.find((a) => a.entryId === allocated)! })
+    const goesTo = (replay: LoanReplay, entryId: number) =>
+      replay.allocations.find((allocation) => allocation.entryId === entryId)!.cash
 
     if (typed.type === 'payment') {
-      const { date, amount } = typed
+      const { date } = typed
+      const row = oldestUnpaid(state, date, today)
+      // With no unpaid row the engine says why before it looks at the amount.
+      const amount = typed.amount ?? row?.unpaidCentavos ?? 1
       const result = checkPayment(state, { date, amount }, today)
+      const backdated = !!latest && isDate(date) && date >= state.releaseDate && date < latest.date
+      // A backdated date is the thing to put right before anything about the amount.
+      const aboutAmount = ['invalid_amount', 'amount_above_owed', 'would_leave_excess']
+      if (backdated && (result.ok || aboutAmount.includes(result.code))) return fail('date_before_latest_payment')
       if (!result.ok) return refusal(result.code, typed)
-      return answer({ type: 'payment', date, cash: amount, discount: 0, reason: null, targetId: null }, result.after)
+      return done({
+        entry: { type: 'payment', date, cash: amount, reason: null, targetId: null },
+        cash: amount,
+        before,
+        after: result.after,
+        allocation: goesTo(result.after, newId),
+        row,
+      })
     }
-    if (typed.type === 'payoff') {
-      const { date, discount, reason } = typed
-      const result = checkPayoff(state, { date, discount, reason }, today)
-      if (!result.ok) return refusal(result.code, typed)
-      return answer({ type: 'payoff', date, cash: result.cash, discount, reason, targetId: null }, result.after)
-    }
-    const { targetId, reason } = typed
-    const result = checkReversal(state, { targetId, date: today, reason: reason ?? '' }, today)
+
+    const { targetId } = typed
+    const result = checkReversal(state, { targetId, date: today, reason: UNDO_REASON }, today)
     if (!result.ok) return refusal(result.code, typed)
-    const reversal = { type: 'reversal', date: today, cash: 0, discount: 0, targetId } as const
+    const target = state.entries.find((entry) => entry.id === targetId)!
+    if (target.type !== 'payment') return fail('entry_not_reversible')
+    if (latest!.id !== targetId) return fail('not_latest_payment')
+    const reversal = { type: 'reversal', date: today, cash: 0, targetId } as const
     const after = replayLoan(
-      { ...state, entries: [...state.entries, { ...reversal, id: newId, seq: highest(state, 'seq') + 1 }] },
+      { ...state, entries: [...state.entries, { ...reversal, discount: 0, id: newId, seq: highest(state, 'seq') + 1 }] },
       today,
     )
-    return answer({ ...reversal, reason }, after, before, targetId)
+    return done({
+      entry: { ...reversal, reason: UNDO_REASON },
+      cash: target.cash,
+      before,
+      after,
+      allocation: goesTo(before, targetId),
+      row: null,
+    })
   } catch (error) {
     if (!(error instanceof InconsistentLoan)) throw error
     // The engine's messages are fixed texts: nothing about a borrower or a loan is in them.
@@ -119,71 +149,51 @@ async function preview(
   db: D1Database,
   ctx: Ctx,
   loanId: number,
-  typed: Typed | null,
+  typed: Typed,
   today: string,
-): Promise<Result<EntryPreviewResponse>> {
-  if (!typed) return fail('invalid_request')
+): Promise<Result<EntryPreviewResponse & { row?: Row }>> {
   const { state } = (await readLoan(db, ctx, loanId))!
   const judged = judge(state, typed, today)
   if (!judged.ok) return judged
-  const { entry, before, after, allocation } = judged.data
-  // A reversal shows the money of the entry it undoes.
-  const money = entry.targetId === null ? entry : state.entries.find((other) => other.id === entry.targetId)!
+  const { entry, cash, before, after, allocation, row } = judged.data
   return done({
     asOf: today,
     seq: highest(state, 'seq'),
     date: entry.date,
-    cashCentavos: money.cash,
-    discountCentavos: money.discount,
-    allocation: { cash: shares(allocation.cash), discount: shares(allocation.discount) },
+    cashCentavos: cash,
+    allocation: shares(allocation),
     before: standing(before),
     after: standing(after),
+    ...(row && { row }),
   })
 }
 
-export const previewPayment = (db: D1Database, ctx: Ctx, loanId: number, body: Record<string, unknown>, today: string) =>
-  preview(db, ctx, loanId, paymentOf(body), today)
-
-export async function previewPayoff(
+export async function previewPayment(
   db: D1Database,
   ctx: Ctx,
   loanId: number,
   body: Record<string, unknown>,
   today: string,
-): Promise<Result<PayoffPreviewResponse>> {
-  const result = await preview(db, ctx, loanId, payoffOf(body), today)
-  if (!result.ok) return result
-  return done({ ...result.data, owedCentavos: result.data.cashCentavos + result.data.discountCentavos })
+): Promise<Result<EntryPreviewResponse & { row?: Row }>> {
+  const typed = paymentOf(body)
+  return typed ? preview(db, ctx, loanId, typed, today) : fail('invalid_request')
 }
 
-export const previewReversal = (
-  db: D1Database,
-  ctx: Ctx,
-  loanId: number,
-  entryId: number,
-  body: Record<string, unknown>,
-  today: string,
-) => preview(db, ctx, loanId, reversalOf(entryId, body), today)
+export const previewUndo = (db: D1Database, ctx: Ctx, loanId: number, entryId: number, today: string) =>
+  preview(db, ctx, loanId, { type: 'reversal', targetId: entryId }, today)
 
 /** Whether what was sent is what that entry was made from. */
-function sameEntry(saved: EntryValues, typed: Typed, cash: number | null): boolean {
+function sameEntry(saved: EntryValues, typed: Typed): boolean {
   if (saved.type !== typed.type) return false
-  if (typed.type === 'payment') return saved.date === typed.date && saved.cash === typed.amount
-  if (typed.type === 'payoff') {
-    return (
-      saved.date === typed.date &&
-      saved.cash === cash &&
-      saved.discount === typed.discount &&
-      saved.reason === typed.reason
-    )
-  }
-  return saved.targetId === typed.targetId && saved.reason === typed.reason
+  return typed.type === 'payment'
+    ? saved.date === typed.date && saved.cash === typed.amount
+    : saved.targetId === typed.targetId
 }
 
 /**
  * Records one entry. A repeated requestKey with the same loan, type and values answers as the first
  * did; this is looked up first, so that a repeat is not judged again. Otherwise it is written only if
- * the loan is still as the preview saw it: the same highest seq and, for a payoff, the same cash.
+ * the loan is still as the preview saw it: the same highest seq.
  */
 async function record(
   db: D1Database,
@@ -194,16 +204,14 @@ async function record(
   session: LiveSession,
 ): Promise<Result<LoanLedgerResponse>> {
   const { seq, requestKey } = body
-  // Only a payoff has a figure the server works out and the screen sends back.
-  const cash = typed?.type === 'payoff' ? body.cashCentavos : null
   if (
     !typed ||
+    (typed.type === 'payment' && typed.amount === null) ||
     typeof seq !== 'number' ||
     !Number.isSafeInteger(seq) ||
     seq < 0 ||
     typeof requestKey !== 'string' ||
-    !isRequestKey(requestKey) ||
-    (cash !== null && typeof cash !== 'number')
+    !isRequestKey(requestKey)
   ) {
     return fail('invalid_request')
   }
@@ -212,7 +220,7 @@ async function record(
   const repeat = async (): Promise<Result<LoanLedgerResponse> | null> => {
     const saved = await findEventByRequestKey(db, ctx, requestKey)
     if (!saved) return null
-    if (saved.loanId === loanId && sameEntry(saved, typed, cash)) return viewLoan(db, ctx, loanId, today)
+    if (saved.loanId === loanId && sameEntry(saved, typed)) return viewLoan(db, ctx, loanId, today)
     return fail(
       'request_key_conflict',
       `This form was already used for loan #${saved.loanId} with other details. Nothing new was recorded. Check that loan first.`,
@@ -228,12 +236,10 @@ async function record(
   if (highest(state, 'seq') !== seq) return changed()
   const judged = judge(state, typed, today)
   if (!judged.ok) return judged
-  const { entry } = judged.data
-  if (cash !== null && entry.cash !== cash) return changed()
 
   try {
     // seq + 1 is the bound value of the state judged above, never computed by the database.
-    if (!(await insertEntry(db, ctx, { ...entry, loanId, seq: seq + 1, requestKey }, session))) {
+    if (!(await insertEntry(db, ctx, { ...judged.data.entry, loanId, seq: seq + 1, requestKey }, session))) {
       return fail('unauthorized')
     }
   } catch (error) {
@@ -255,19 +261,11 @@ export const recordPayment = (
   session: LiveSession,
 ) => record(db, ctx, loanId, paymentOf(body), body, session)
 
-export const recordPayoff = (
-  db: D1Database,
-  ctx: Ctx,
-  loanId: number,
-  body: Record<string, unknown>,
-  session: LiveSession,
-) => record(db, ctx, loanId, payoffOf(body), body, session)
-
-export const reverseEntry = (
+export const undoPayment = (
   db: D1Database,
   ctx: Ctx,
   loanId: number,
   entryId: number,
   body: Record<string, unknown>,
   session: LiveSession,
-) => record(db, ctx, loanId, reversalOf(entryId, body), body, session)
+) => record(db, ctx, loanId, { type: 'reversal', targetId: entryId }, body, session)

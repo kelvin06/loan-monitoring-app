@@ -44,14 +44,12 @@
 // A borrower or loan id that is not the lender's own answers 404 `not_found`, whatever the body.
 //
 // Entries (lender only, same refusals and 404). A preview writes nothing, gives the refusals the write
-// would give and returns the `seq` that the write must send back. A write whose `seq` (and, for a
-// payoff, cash) no longer matches the loan answers 409 `loan_changed` and writes nothing: preview again.
-//   POST /api/loans/:id/payments/preview                  PaymentPreviewRequest  -> EntryPreviewResponse
+// would give and returns the `seq` that the write must send back. A write whose `seq` no longer matches
+// the loan answers 409 `loan_changed` and writes nothing: preview again.
+//   POST /api/loans/:id/payments/preview                  PaymentPreviewRequest  -> PaymentPreviewResponse
 //   POST /api/loans/:id/payments                          RecordPaymentRequest   -> LoanLedgerResponse
-//   POST /api/loans/:id/payoff/preview                    PayoffPreviewRequest   -> PayoffPreviewResponse
-//   POST /api/loans/:id/payoff                            RecordPayoffRequest    -> LoanLedgerResponse
-//   POST /api/loans/:id/entries/:entryId/reverse/preview  ReversalPreviewRequest -> EntryPreviewResponse
-//   POST /api/loans/:id/entries/:entryId/reverse          ReverseEntryRequest    -> LoanLedgerResponse
+//   POST /api/loans/:id/entries/:entryId/reverse/preview  UndoPreviewRequest     -> EntryPreviewResponse
+//   POST /api/loans/:id/entries/:entryId/reverse          UndoPaymentRequest     -> LoanLedgerResponse
 //
 // Lender only:
 //   GET  /api/lender/due                                                        -> DueListResponse
@@ -522,12 +520,13 @@ export interface CancelLoanRequest {
 }
 
 export interface PaymentPreviewRequest {
-  /** The day the money was paid, today in Manila or earlier. */
+  /** The day the money was paid: today in Manila or earlier, and not before the latest active payment. */
   date: string
-  amountCentavos: number
+  /** Leave out for "Mark as paid": the preview then uses what the oldest unpaid instalment owes on `date`. */
+  amountCentavos?: number
 }
 
-/** What a preview gave, sent back with the typed values. */
+/** What a preview gave, sent back with what was chosen. */
 export interface Confirmation {
   /** `seq` of the preview. */
   seq: number
@@ -535,27 +534,16 @@ export interface Confirmation {
   requestKey: string
 }
 
-export interface RecordPaymentRequest extends PaymentPreviewRequest, Confirmation {}
-
-export interface PayoffPreviewRequest {
+export interface RecordPaymentRequest extends Confirmation {
   date: string
-  /** 0 up to what is owed on the date. */
-  discountCentavos: number
-  /** Needed when the discount is above 0 (same rule as a cancel reason); not kept when it is 0. */
-  reason?: string
+  /** The preview's `cashCentavos`. */
+  amountCentavos: number
 }
 
-export interface RecordPayoffRequest extends PayoffPreviewRequest, Confirmation {
-  /** `cashCentavos` of the preview. */
-  cashCentavos: number
-}
+/** Undo takes no input: the entry is in the path, and it is dated today in Manila by the server. */
+export type UndoPreviewRequest = Record<string, never>
 
-/** The reversal is dated today in Manila by the server. */
-export interface ReversalPreviewRequest {
-  reason: string
-}
-
-export interface ReverseEntryRequest extends ReversalPreviewRequest, Confirmation {}
+export type UndoPaymentRequest = Confirmation
 
 /** The whole loan as of today. */
 export interface LoanStanding {
@@ -569,18 +557,17 @@ export interface EntryPreviewResponse {
   seq: number
   /** The date of the entry that would be recorded. */
   date: string
-  /** Of the new payment or payoff; for a reversal, of the entry being undone. */
+  /** Of the new payment; for an undo, of the payment being undone. */
   cashCentavos: number
-  discountCentavos: number
-  /** Where the new entry would go; for a reversal, where the undone entry went. */
-  allocation: { cash: LedgerShare[]; discount: LedgerShare[] }
+  /** The instalments the new payment would go to; for an undo, those the undone one went to. */
+  allocation: LedgerShare[]
   before: LoanStanding
   after: LoanStanding
 }
 
-export interface PayoffPreviewResponse extends EntryPreviewResponse {
-  /** What is owed on the payoff date: cash plus discount. */
-  owedCentavos: number
+export interface PaymentPreviewResponse extends EntryPreviewResponse {
+  /** The oldest unpaid instalment and what it still owes on `date`, penalty as of that date included. */
+  row: { number: number; dueDate: string; unpaidCentavos: number; unpaidPenaltyCentavos: number }
 }
 
 /** An instalment that is due today or overdue (in its grace days too). */
@@ -633,20 +620,18 @@ export type ApiErrorCode =
   | 'first_due_not_due_day'
   | 'principal_part_not_positive'
   | 'negative_interest'
-  | 'invalid_reason' // 400: cancel, discount or reversal reason
-  | 'invalid_amount' // 400: payment amount or payoff discount
+  | 'invalid_reason' // 400: cancel reason
+  | 'invalid_amount' // 400: payment amount
   | 'date_in_future' // 400: entry date
   | 'date_before_release' // 400: entry date
   | 'amount_above_owed' // 400: payment above what was owed on its date
-  | 'discount_above_owed' // 400
-  | 'nothing_owed' // 409: payment or payoff on a fully paid loan
-  | 'loan_has_payoff' // 409: reverse the payoff first
-  | 'payoff_before_payment' // 409: payoff dated before the latest payment
-  | 'would_leave_excess' // 409: backdated payment that leaves a later one without an instalment
+  | 'date_before_latest_payment' // 400: payment dated before the latest active payment
+  | 'nothing_owed' // 409: payment on a fully paid loan
+  | 'not_latest_payment' // 409: only the latest active payment can be undone
   | 'entry_not_reversible' // 409
   | 'entry_already_reversed' // 409
   | 'loan_changed' // 409: the loan changed since the preview; nothing was written
-  | 'loan_cancelled' // 409: cancel, payment or reversal on a cancelled loan
+  | 'loan_cancelled' // 409: cancel, payment or undo on a cancelled loan
   | 'loan_has_payments' // 409: cancel with an active payment or payoff
   | 'request_key_conflict' // 409: the requestKey belongs to something else
   | 'invalid_name' // 400: lender or borrower name
