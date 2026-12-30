@@ -111,7 +111,6 @@ tbody tr:last-child > * { border-bottom: 0; }
 .strong { font-weight: 650; }
 .break { overflow-wrap: anywhere; }
 .code-cell { font-variant-numeric: tabular-nums; letter-spacing: 0.08em; white-space: nowrap; }
-.only-narrow { display: none; }
 .rows { list-style: none; margin-bottom: 0; padding: 0; }
 .rows > li { border-bottom: 1px solid var(--line); padding: 12px 14px; }
 .rows > li:last-child { border-bottom: 0; }
@@ -174,9 +173,17 @@ dl.code dd + dd { margin-top: 4px; }
 .toast { background: var(--ink); color: #fff; padding: 10px 16px; border-radius: var(--radius); max-width: 560px; pointer-events: auto; animation: rise .18s ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 
-@media (max-width: 800px) {
-  .only-wide { display: none; }
-  .only-narrow { display: block; }
+/* The lender table, with its totals and row actions, needs more room than other tables. */
+.lenders-narrow { display: none; }
+.lenders-wide .lender-cell { min-width: 170px; }
+.nowrap { white-space: nowrap; }
+.unavailable { font-size: 13px; color: var(--warn); }
+.table-notes { margin-top: 10px; max-width: 88ch; }
+.table-notes p + p { margin-top: 4px; }
+@media (max-width: 1099px) {
+  .lenders-wide { display: none; }
+  .lenders-narrow { display: block; }
+  .lenders-narrow dl.kv { max-width: 420px; }
 }
 @media (max-width: 720px) {
   .top-in { padding: 0 12px; }

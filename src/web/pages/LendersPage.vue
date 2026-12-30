@@ -1,4 +1,4 @@
-<!-- The admin's home: the lenders, how many borrowers each has, and what can be done with them. -->
+<!-- The admin's home: the lenders, their borrower count and loan totals, and what can be done with them. -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
@@ -8,6 +8,7 @@ import AppDialog from '../components/AppDialog.vue'
 import LenderConfirmDialog, { type LenderAction } from '../components/LenderConfirmDialog.vue'
 import LenderFormDialog from '../components/LenderFormDialog.vue'
 import TemporaryPasswordDialog from '../components/TemporaryPasswordDialog.vue'
+import { lenderFigures, putLender, type LenderRow } from '../lenderRows'
 import { lostSession } from '../lostSession'
 import { session, showToast } from '../session'
 
@@ -25,7 +26,8 @@ const addButton = useTemplateRef<HTMLButtonElement>('addButton')
 const email = computed(() => (session.user && !session.user.mustChangePassword && session.user.role === 'admin' ? session.user.email : ''))
 
 /** Null until a list has been loaded. */
-const lenders = ref<LenderSummary[] | null>(null)
+const lenders = ref<LenderRow[] | null>(null)
+const anyUnavailable = computed(() => !!lenders.value?.some((lender) => lender.totals === null))
 const loading = ref(false)
 const loadError = ref('')
 let latest = 0
@@ -79,11 +81,7 @@ async function close() {
 
 /** Puts what the Worker answered in the list at once, then asks for the whole list again. */
 function store(lender: LenderSummary) {
-  if (lenders.value) {
-    const at = lenders.value.findIndex((item) => item.id === lender.id)
-    if (at === -1) lenders.value.push(lender)
-    else lenders.value[at] = lender
-  }
+  if (lenders.value) putLender(lenders.value, lender)
   // With no list on screen yet, this is a full load.
   void load(!!lenders.value)
 }
@@ -140,33 +138,41 @@ const statusAction = (lender: LenderSummary): LenderAction => (lender.status ===
   </div>
   <div v-else-if="lenders && !lenders.length" class="panel empty narrow">
     <h2>No lenders yet</h2>
-    <p>Add the first lender to give them a sign-in. The number of borrowers each one has shows here.</p>
+    <p>Add the first lender to give them a sign-in. Their borrower count and loan totals show here.</p>
     <button type="button" class="btn" @click="open({ kind: 'add' }, $event)">Add the first lender</button>
   </div>
-  <template v-else-if="lenders">
-    <div class="panel only-wide">
+  <div v-else-if="lenders">
+    <div class="panel lenders-wide">
       <table>
         <caption class="sr">Lenders</caption>
         <thead>
           <tr>
             <th scope="col">Lender</th>
-            <th scope="col">Code</th>
             <th scope="col">Account</th>
             <th scope="col" class="r">Borrowers</th>
+            <th scope="col" class="r">Active loans</th>
+            <th scope="col" class="r">Principal outstanding</th>
+            <th scope="col" class="r">Overdue amount</th>
             <th scope="col"><span class="sr">Actions</span></th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="lender in lenders" :key="lender.id">
-            <th scope="row" class="break">
+            <th scope="row" class="break lender-cell">
               {{ lender.name }}
               <div class="small muted">{{ lender.email }}</div>
+              <div class="small muted">Code <span class="code-cell">{{ lender.code }}</span></div>
             </th>
-            <td class="code-cell">{{ lender.code }}</td>
             <td>
               <span class="badge" :class="`b-${lender.status}`">{{ lender.status === 'active' ? 'Active' : 'Suspended' }}</span>
             </td>
             <td class="r num">{{ lender.borrowerCount }}</td>
+            <td v-for="figure in lenderFigures(lender.totals)" :key="figure.label" class="r num nowrap">
+              <template v-if="figure.state === 'missing'">
+                <span aria-hidden="true">{{ figure.text }}</span><span class="sr">Not loaded</span>
+              </template>
+              <span v-else :class="{ unavailable: figure.state === 'unavailable' }">{{ figure.text }}</span>
+            </td>
             <td>
               <div class="row-actions end">
                 <button type="button" class="btn small" @click="open({ kind: 'edit', lender }, $event)">
@@ -189,7 +195,7 @@ const statusAction = (lender: LenderSummary): LenderAction => (lender.status ===
         </tbody>
       </table>
     </div>
-    <ul class="panel rows only-narrow" aria-label="Lenders">
+    <ul class="panel rows lenders-narrow" aria-label="Lenders">
       <li v-for="lender in lenders" :key="lender.id">
         <div class="row-top">
           <h2>{{ lender.name }}</h2>
@@ -201,6 +207,15 @@ const statusAction = (lender: LenderSummary): LenderAction => (lender.status ===
           <dd class="code-cell">{{ lender.code }}</dd>
           <dt>Borrowers</dt>
           <dd class="num">{{ lender.borrowerCount }}</dd>
+          <template v-for="figure in lenderFigures(lender.totals)" :key="figure.label">
+            <dt>{{ figure.label }}</dt>
+            <dd class="num">
+              <template v-if="figure.state === 'missing'">
+                <span aria-hidden="true">{{ figure.text }}</span><span class="sr">Not loaded</span>
+              </template>
+              <span v-else :class="{ unavailable: figure.state === 'unavailable' }">{{ figure.text }}</span>
+            </dd>
+          </template>
         </dl>
         <div class="row-actions">
           <button type="button" class="btn small" @click="open({ kind: 'edit', lender }, $event)">
@@ -220,7 +235,16 @@ const statusAction = (lender: LenderSummary): LenderAction => (lender.status ===
         </div>
       </li>
     </ul>
-  </template>
+    <div class="table-notes small muted">
+      <p>
+        Totals are as of today in Manila. Principal outstanding is the unpaid principal of active loans. Overdue amount
+        is the unpaid principal, interest and penalties of overdue instalments.
+      </p>
+      <p v-if="anyUnavailable">
+        Unavailable means that lender's loans could not be calculated. It does not mean zero, and the actions still work.
+      </p>
+    </div>
+  </div>
 
   <LenderFormDialog
     v-if="dialog?.kind === 'add' || dialog?.kind === 'edit'"

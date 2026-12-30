@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest'
 import type { SessionUser } from '../../src/shared/api'
 import { redirectFor } from '../../src/web/access'
 import type { ApiFailure } from '../../src/web/api'
-import { manilaDateTime } from '../../src/web/format'
+import { manilaDateTime, pesos } from '../../src/web/format'
 import { changeErrors, changeFailure, lenderErrors, lenderFailure, signInErrors, signInFailure } from '../../src/web/forms'
+import { lenderFigures, putLender, type LenderRow } from '../../src/web/lenderRows'
 
 const temporary: SessionUser = { role: 'borrower', mustChangePassword: true }
 const admin: SessionUser = { role: 'admin', mustChangePassword: false, email: 'a@example.com' }
@@ -156,6 +157,60 @@ describe('lenderFailure', () => {
       message: 'From the server. Use a different email.',
     })
     expect(lenderFailure(failure('internal_error'))).toEqual({ message: 'From the server.' })
+  })
+})
+
+describe('pesos', () => {
+  it.each([
+    [0, '₱0.00'],
+    [5, '₱0.05'],
+    [100, '₱1.00'],
+    [123456, '₱1,234.56'],
+    [2383333, '₱23,833.33'],
+    [100000000, '₱1,000,000.00'],
+    [Number.MAX_SAFE_INTEGER, '₱90,071,992,547,409.91'],
+  ])('shows %i centavos as %s', (centavos, text) => expect(pesos(centavos)).toBe(text))
+})
+
+describe('lender rows', () => {
+  const lender = { id: 1, code: 'DEMA23', name: 'Demo', email: 'a@example.com', status: 'active', borrowerCount: 3 } as const
+  const totals = { activeLoans: 3, principalOutstandingCentavos: 2383333, overdueCentavos: 424517 }
+
+  it('keeps the totals of a row when a write answers without them', () => {
+    const rows: LenderRow[] = [{ ...lender, totals }, { ...lender, id: 2, totals: null }]
+
+    putLender(rows, { ...lender, status: 'suspended' })
+    putLender(rows, { ...lender, id: 2, name: 'Renamed' })
+
+    expect(rows).toEqual([
+      { ...lender, status: 'suspended', totals },
+      { ...lender, id: 2, name: 'Renamed', totals: null },
+    ])
+  })
+
+  it('adds a new lender with no totals, which shows as neither zero nor unavailable', () => {
+    const rows: LenderRow[] = []
+
+    putLender(rows, lender)
+
+    expect(rows).toEqual([lender])
+    expect(lenderFigures(rows[0].totals).map((figure) => [figure.text, figure.state])).toEqual([
+      ['–', 'missing'],
+      ['–', 'missing'],
+      ['–', 'missing'],
+    ])
+  })
+
+  it('shows the three totals in column order', () => {
+    expect(lenderFigures(totals).map((figure) => [figure.label, figure.text])).toEqual([
+      ['Active loans', '3'],
+      ['Principal outstanding', '₱23,833.33'],
+      ['Overdue amount', '₱4,245.17'],
+    ])
+  })
+
+  it('says unavailable, not zero, for loans that cannot be calculated', () => {
+    expect(lenderFigures(null).map((figure) => figure.text)).toEqual(['Unavailable', 'Unavailable', 'Unavailable'])
   })
 })
 
