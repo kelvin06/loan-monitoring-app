@@ -21,5 +21,18 @@ export function cleanedFeeName(typed: string): string | null {
   return /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(name) ? null : name
 }
 
-/** Two cleaned names with the same key are the same name: letter case is ignored. */
-export const feeNameKey = (name: string) => name.toUpperCase().toLowerCase()
+/**
+ * Two cleaned names with the same key are the same name, so that look-alikes are refused: letter case,
+ * invisible characters, how an accented letter is encoded and the width or number of spaces are all
+ * ignored. For comparing only; a name is stored as typed.
+ */
+export const feeNameKey = (name: string) =>
+  name
+    // The blank braille pattern looks like a space.
+    .replace(/\u2800/g, ' ')
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+    .toUpperCase()
+    .toLowerCase()
+    .normalize('NFC')
+    .replace(/\s+/g, ' ')
+    .trim()

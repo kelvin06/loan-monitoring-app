@@ -366,8 +366,21 @@ describe('refusals', () => {
     ['Fee', ' fee '],
     ['Ñ', 'ñ'],
     ['Straße', 'STRASSE'],
+    ['Fee', 'Fee\u200B'],
+    ['Fee', '\u200B Fee'],
+    ['Caf\u00E9', 'Cafe\u0301'],
+    ['Cafe\u200B\u0301', 'CAF\u00C9'],
+    ['Doc fee', 'Doc  fee'],
+    ['Doc fee', 'Doc\u00A0\u3000fee'],
+    ['Doc fee', 'Doc\u2800fee'],
+    ['Doc fee', 'Doc \u200B fee'],
   ])('refuses the names %j and %j together', async (first, second) => {
     await refused({ fees: [fixed(first), percent(second)] }, 'duplicate_fee_name')
+  })
+
+  it('keeps a name as typed, whatever it is compared as', async () => {
+    const names = ['Doc  fee', 'Cafe\u0301\u200B', 'Docfee']
+    expect((await saved({ fees: names.map((name) => fixed(name)) })).fees.map((f) => f.name)).toEqual(names)
   })
 
   it('refuses bodies that are not a JSON object, or too large', async () => {
